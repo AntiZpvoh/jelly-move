@@ -251,6 +251,7 @@ function playFrame(vector, now, idle) {
     : [];
   const outcome = trigger.processFrame(predictions, Boolean(vector), now, idle);
   if (!vector) {
+    view.setWave(false);
     view.setPlayCue('Sit in the middle.', 'wait');
     view.setPlayDetail('Both shoulders need to show.');
     return;
@@ -258,29 +259,32 @@ function playFrame(vector, now, idle) {
   if (outcome.emitted) {
     const movement = namedMovement(outcome.emitted.className, sessionActivity);
     const notes = movement?.notes ?? [];
-    const name = movement?.name?.trim() || 'Movement';
     const played = audio.play(notes, {
       duration: musicConfig.durationSeconds,
       velocity: musicConfig.velocity,
     });
     const times = (sessionCounts.get(outcome.emitted.className) ?? 0) + 1;
     sessionCounts.set(outcome.emitted.className, times);
-    view.setPlayCue(name, 'ready');
-    view.setPlayDetail(played.played ? `Sound: ${notes.join(' ')}` : 'Muted.');
+    if (played.played) view.setPlayNote(notes.join(' '));
+    view.setWave(played.played);
+    view.setPlayCue(played.played ? 'Great! Music played.' : 'Muted.', played.played ? 'ready' : 'wait');
+    view.setPlayDetail('Return to your resting position');
     return;
   }
+  if (outcome.state === 'LOCKED') return;
+  view.setWave(false);
   if (outcome.blocked === 'need-neutral') {
-    view.setPlayCue('Return to rest.', 'wait');
-    view.setPlayDetail('Start from rest. Then a new movement can play without going back.');
+    view.setPlayCue('Return to your resting position', 'wait');
+    view.setPlayDetail('Then do a movement.');
     return;
   }
-  if (outcome.state === 'ARMED' || outcome.state === 'LOCKED') {
-    view.setPlayCue('Ready.', 'ready');
-    view.setPlayDetail(outcome.state === 'LOCKED' ? 'Do another movement, or return to rest to repeat one.' : '');
+  if (outcome.state === 'ARMED') {
+    view.setPlayCue('Ready for a movement.', 'ready');
+    view.setPlayDetail('');
     return;
   }
-  view.setPlayCue('Return to rest.', 'idle');
-  view.setPlayDetail('');
+  view.setPlayCue('Return to your resting position', 'idle');
+  view.setPlayDetail('Then do a movement.');
 }
 
 async function startPlay(activity) {
@@ -754,8 +758,12 @@ view.stopTry.addEventListener('click', () => {
 });
 
 view.playBack.addEventListener('click', () => {
-  if (sessionActivity) endPlay();
-  else showLibrary();
+  sessionActivity = null;
+  sessionModel = null;
+  paused = false;
+  audio.setMuted(false);
+  halt();
+  showLibrary();
 });
 
 view.playPause.addEventListener('click', () => {
@@ -764,6 +772,7 @@ view.playPause.addEventListener('click', () => {
   view.setPaused(paused);
   if (paused) {
     audio.releaseAll();
+    view.setWave(false);
     view.setPlayCue('Paused.', 'idle');
     view.setPlayDetail('Press Resume, then return to rest.');
     return;
@@ -773,12 +782,15 @@ view.playPause.addEventListener('click', () => {
   view.setPlayDetail('');
 });
 
-view.playMute.addEventListener('click', () => {
+function toggleMute() {
   if (!sessionActivity) return;
   const next = !audio.isMuted();
   audio.setMuted(next);
   view.setMuted(next);
-});
+}
+
+view.playMute.addEventListener('click', toggleMute);
+view.playSpeaker.addEventListener('click', toggleMute);
 
 view.playStop.addEventListener('click', () => {
   if (sessionActivity) endPlay();

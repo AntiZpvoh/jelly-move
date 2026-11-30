@@ -3,13 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="./statics/logo.png" type="image/png" />
     <title>Jelly Move · Activities</title>
   </head>
   <body>
     <div class="page">
       <header class="topbar">
         <div class="topbar-copy">
-          <p class="eyebrow">Jelly Move</p>
+          <img class="brand-banner" src="./statics/banner.png" width="2172" height="724" alt="Jelly Move" />
           <h1 id="page-title">Activities</h1>
           <p id="page-lede" class="lede">
             Name the movements a participant can do, show each one to the camera, then give it a sound.
@@ -17,9 +18,6 @@
         </div>
         <div id="library-actions" class="stage-actions">
           <button id="new-activity" type="button" data-icon="plus">New activity</button>
-        </div>
-        <div id="play-actions" class="stage-actions" hidden>
-          <button id="play-back" type="button" class="secondary" data-icon="arrow-left">Back to activities</button>
         </div>
         <div id="editor-actions" class="stage-actions" hidden>
           <button class="secondary" type="button" data-back data-icon="arrow-left">Back to list</button>
@@ -105,29 +103,51 @@
       </section>
 
       <section id="play-view" hidden>
-        <div class="play-stage">
-          <div class="preview-slot"></div>
-          <div class="play-panel">
-            <p id="play-cue" class="play-cue">Return to rest.</p>
-            <p id="play-detail" class="hint"></p>
-            <div id="play-controls" class="stage-actions">
-              <button id="play-pause" type="button" data-icon="pause">Pause</button>
-              <button id="play-mute" class="secondary" type="button" data-icon="note" aria-pressed="false">Mute</button>
-              <button id="play-stop" class="secondary" type="button" data-icon="stop">Stop</button>
+        <article class="session-card">
+          <header class="session-head">
+            <div>
+              <img class="brand-banner" src="./statics/banner.png" width="2172" height="724" alt="Jelly Move" />
+              <p id="play-activity" class="session-name">Activity</p>
             </div>
-            <label class="field" for="play-strictness">How close a match
-              <select id="play-strictness">
-                <option value="loose">Loose</option>
-                <option value="normal" selected>Normal</option>
-                <option value="strict">Strict</option>
-              </select>
-            </label>
-            <div id="play-summary" hidden>
-              <h2>This session</h2>
-              <ul id="play-summary-list" class="movement-list"></ul>
+            <button id="play-speaker" type="button" aria-pressed="false" aria-label="Mute">
+              <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true" data-glyph="speaker">
+                <path d="M3.2 6.2h2.1L8.6 3.6v8.8L5.3 9.8H3.2z" />
+                <path d="M10.6 6.1a2.8 2.8 0 0 1 0 3.8" />
+              </svg>
+            </button>
+          </header>
+          <div class="session-stage">
+            <div class="preview-slot"></div>
+          </div>
+          <div id="play-feedback">
+            <p id="play-cue" class="session-headline">Return to your resting position</p>
+            <p id="play-detail" class="session-sub">Then do a movement.</p>
+            <p id="play-note" class="session-note is-blank" aria-hidden="true">
+              <span aria-hidden="true">♪</span>
+              <span id="play-note-name"></span>
+            </p>
+            <div id="play-wave" class="session-wave" aria-hidden="true">
+              <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
             </div>
           </div>
-        </div>
+          <div id="play-controls" class="session-actions">
+            <button id="play-pause" class="session-key" type="button" data-icon="pause">Pause</button>
+            <button id="play-mute" class="session-key" type="button" data-icon="speaker" aria-pressed="false">Mute</button>
+            <button id="play-stop" class="session-key" type="button" data-icon="stop">Stop</button>
+          </div>
+          <label hidden for="play-strictness">How close a match
+            <select id="play-strictness">
+              <option value="loose">Loose</option>
+              <option value="normal" selected>Normal</option>
+              <option value="strict">Strict</option>
+            </select>
+          </label>
+          <div id="play-summary" hidden>
+            <h2>This session</h2>
+            <ul id="play-summary-list" class="movement-list"></ul>
+            <button id="play-back" class="session-key" type="button" data-icon="arrow-left">Back to activities</button>
+          </div>
+        </article>
       </section>
 
       <p class="footer">

@@ -31,7 +31,6 @@ export function createPrepareView(document) {
   const playView = document.querySelector('#play-view');
   const libraryActions = document.querySelector('#library-actions');
   const editorActions = document.querySelector('#editor-actions');
-  const playActions = document.querySelector('#play-actions');
   const playCue = document.querySelector('#play-cue');
   const playDetail = document.querySelector('#play-detail');
   const playControls = document.querySelector('#play-controls');
@@ -73,12 +72,12 @@ export function createPrepareView(document) {
 
   function showLibrary() {
     setPreviewShape(false);
+    document.querySelector('.page').classList.remove('is-playing');
     libraryView.hidden = false;
     editorView.hidden = true;
     playView.hidden = true;
     libraryActions.hidden = false;
     editorActions.hidden = true;
-    playActions.hidden = true;
     pageTitle.textContent = 'Activities';
     pageLede.textContent = 'Prepare an activity, or play one that is ready.';
     document.title = 'Jelly Move · Activities';
@@ -109,37 +108,37 @@ export function createPrepareView(document) {
   }
 
   function showEditor(index = 0) {
+    document.querySelector('.page').classList.remove('is-playing');
     libraryView.hidden = true;
     editorView.hidden = false;
     playView.hidden = true;
     libraryActions.hidden = true;
     editorActions.hidden = false;
-    playActions.hidden = true;
     showStep(index);
   }
 
   function showPlay(activity) {
     setPreviewShape(true);
+    document.querySelector('.page').classList.add('is-playing');
     libraryView.hidden = true;
     editorView.hidden = true;
     playView.hidden = false;
     libraryActions.hidden = true;
     editorActions.hidden = true;
-    playActions.hidden = false;
     playControls.hidden = false;
+    document.querySelector('#play-feedback').hidden = false;
     playSummary.hidden = true;
-    playStrictness.closest('label').hidden = false;
     playStrictness.value = activity.strictness ?? 'normal';
     setFace(document.querySelector('#play-pause'), 'Pause', 'pause');
-    const mute = document.querySelector('#play-mute');
-    mute.setAttribute('aria-pressed', 'false');
-    setFace(mute, 'Mute', 'note');
+    setMuted(false);
     const name = displayName(activity);
+    document.querySelector('#play-activity').textContent = name;
     pageTitle.textContent = name;
-    pageLede.textContent = 'Return to rest, then do a movement. A different movement can play next. The same one plays again after rest.';
     document.title = `Jelly Move · ${name}`;
-    setPlayCue('Return to rest.', 'idle');
-    setPlayDetail('');
+    setPlayNote('');
+    setWave(false);
+    setPlayCue('Return to your resting position', 'idle');
+    setPlayDetail('Then do a movement.');
     const slot = playView.querySelector('.preview-slot');
     const frame = document.querySelector('.preview-frame');
     if (slot && frame && frame.parentElement !== slot) slot.append(frame);
@@ -147,8 +146,9 @@ export function createPrepareView(document) {
 
   function showPlaySummary(activity, counts) {
     playControls.hidden = true;
+    document.querySelector('#play-feedback').hidden = true;
+    setWave(false);
     playSummary.hidden = false;
-    playStrictness.closest('label').hidden = true;
     setPlayCue('Stopped.', 'idle');
     setPlayDetail('The camera is off. This list stays on this page only.');
     playSummaryList.replaceChildren();
@@ -181,6 +181,30 @@ export function createPrepareView(document) {
 
   function setPlayDetail(text) {
     playDetail.textContent = text;
+  }
+
+  function setPlayNote(text) {
+    const note = document.querySelector('#play-note');
+    document.querySelector('#play-note-name').textContent = text;
+    const blank = !text;
+    note.classList.toggle('is-blank', blank);
+    note.setAttribute('aria-hidden', blank ? 'true' : 'false');
+  }
+
+  function setWave(on) {
+    const wave = document.querySelector('#play-wave');
+    wave.hidden = false;
+    wave.classList.toggle('is-live', Boolean(on));
+  }
+
+  function setMuted(next) {
+    const mute = document.querySelector('#play-mute');
+    mute.setAttribute('aria-pressed', next ? 'true' : 'false');
+    setFace(mute, next ? 'Muted' : 'Mute', next ? 'speaker-off' : 'speaker');
+    const speaker = document.querySelector('#play-speaker');
+    speaker.setAttribute('aria-pressed', next ? 'true' : 'false');
+    speaker.setAttribute('aria-label', next ? 'Muted' : 'Mute');
+    speaker.replaceChildren(icon(next ? 'speaker-off' : 'speaker'));
   }
 
   function renderLibrary(activities) {
@@ -463,14 +487,13 @@ export function createPrepareView(document) {
     showPlaySummary,
     setPlayCue,
     setPlayDetail,
+    setPlayNote,
+    setWave,
+    playSpeaker: document.querySelector('#play-speaker'),
     setPaused(next) {
       setFace(document.querySelector('#play-pause'), next ? 'Resume' : 'Pause', next ? 'play' : 'pause');
     },
-    setMuted(next) {
-      const mute = document.querySelector('#play-mute');
-      mute.setAttribute('aria-pressed', next ? 'true' : 'false');
-      setFace(mute, next ? 'Muted' : 'Mute', 'note');
-    },
+    setMuted,
     setLibraryMessage,
     setMessage,
     markDelete,
@@ -527,6 +550,8 @@ const GLYPHS = {
   trash: '<path d="M3.4 4.6h9.2M6.2 4.6V3.4h3.6v1.2M5.2 4.6l.5 8h4.6l.5-8"/>',
   stop: '<rect x="4.4" y="4.4" width="7.2" height="7.2" rx="1"/>',
   pause: '<path d="M5 3.4v9.2M11 3.4v9.2"/>',
+  speaker: '<path d="M3.2 6.2h2.1L8.6 3.6v8.8L5.3 9.8H3.2z"/><path d="M10.6 6.1a2.8 2.8 0 0 1 0 3.8"/>',
+  'speaker-off': '<path d="M3.2 6.2h2.1L8.6 3.6v8.8L5.3 9.8H3.2z"/><path d="M11 6.2 13.8 9.4M13.8 6.2 11 9.4"/>',
 };
 
 function icon(name) {
