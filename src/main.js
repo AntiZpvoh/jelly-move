@@ -1,0 +1,826 @@
+import './styles.css';
+import * as Tone from 'tone';
+import {
+  activityIssues,
+  addMovement,
+  canPlay,
+  movementNotes,
+  removeMovement,
+  renameMovement,
+  setOctave,
+} from './activity.js';
+import { createActivityStore } from './activity-store.js';
+import { createAudioEngine } from './audio.js';
+import {
+  ACCEPTANCE,
+  MIN_SAMPLES,
+  REST_ID,
+  acceptedPose,
+  buildModel,
+  featuresFromPose,
+} from './body-model.js';
+import { MODEL_PATH, musicConfig, triggerConfig } from './config.js';
+import { createPrepareView } from './design-ui.js';
+import { normalizeModelBase } from './model-source.js';
+import { paintPreview, PoseSession } from './pose.js';
+import { createTrigger } from './trigger.js';
+
+const CAMERA_READY = 'Each movement is captured. Press Capture to add more, or Redo to record one again.';
+
+const view = createPrepareView(document);
+const store = createActivityStore(window.localStorage);
+const session = new PoseSession();
+const audio = createAudioEngine(musicConfig, Tone);
+
+let working = null;
+let learned = { ok: false, errors: [], model: null };
+let mode = null;
+let captureId = null;
+let captureGoal = MIN_SAMPLES;
+let lastSampleAt = 0;
+let runId = 0;
+let opening = false;
+let trigger = null;
+let lastWall = 0;
+let sessionActivity = null;
+let sessionModel = null;
+let sessionCounts = new Map();
+let paused = false;
+let countdownFor = null;
+let countdownToken = 0;
+let countdownTimer = 0;
+
+function syncFromForm() {
+  if (!working) return;
+  const form = view.readNames();
+  working = {
+    ...working,
+    name: form.name,
+    volumeDb: form.volumeDb,
+    strictness: form.strictness,
+  };
+  for (const [id, name] of Object.entries(form.names)) {
+    working = renameMovement(working, id, name);
+  }
+}
+
+function refreshLearn() {
+  syncFromForm();
+  const needsName = working.movements.some((movement) => (
+    movement.id !== REST_ID && !movement.name.trim()
+  ));
+  learned = buildModel(working.samples, working.movements);
+  view.setCounts(working);
+  if (mode === 'teach') return;
+  if (needsName) {
+    view.setLearnStatus('Name this movement first.', 'wait');
+    return;
+  }
+  if (learned.ok) {
+    view.setLearnStatus(CAMERA_READY, 'ready');
+    return;
+  }
+  view.setLearnStatus(learned.errors[0] || 'Show each movement to the camera.', 'wait');
+}
+
+function mappingOf(activity) {
+  const mapping = {};
+  for (const movement of activity.movements) {
+    if (movement.id === REST_ID) continue;
+    mapping[movement.id] = [...movement.notes];
+  }
+  return mapping;
+}
+
+function triggerFor(activity) {
+  const bar = ACCEPTANCE[activity.strictness] ?? ACCEPTANCE.normal;
+  return createTrigger({
+    ...triggerConfig,
+    neutralClass: REST_ID,
+    activationConfidence: bar,
+    neutralConfidence: bar,
+  }, mappingOf(activity));
+}
+
+function movementById(id) {
+  return working?.movements.find((movement) => movement.id === id) ?? null;
+}
+
+function replaceNotes(id, notes) {
+  working = {
+    ...working,
+    movements: working.movements.map((movement) => (
+      movement.id === id ? { ...movement, notes } : movement
+    )),
+  };
+}
+
+function remember(successText) {
+  try {
+    working = store.save(working);
+    if (successText) view.setMessage(successText);
+  } catch (error) {
+    view.setMessage(error instanceof Error ? error.message : 'This could not be saved.');
+  }
+}
+
+function lensError(error) {
+  const text = error instanceof Error ? error.message : '';
+  if (/Allow the camera|cannot open the camera/.test(text)) return text;
+  if (/model\.json|metadata|tracking|fetch|Failed|network/i.test(text)) {
+    return 'Body tracking is not ready. Check your connection and try again.';
+  }
+  return text || 'The camera did not open.';
+}
+
+async function openLens() {
+  if (!session.model) {
+    view.setMessage('Opening the camera. The first time takes a moment.');
+    const base = normalizeModelBase(MODEL_PATH, window.location.href);
+    await session.loadUrl(base);
+  }
+  if (!session.webcam) await session.openCamera();
+  view.setMessage('');
+}
+
+function beginLoop() {
+  const id = ++runId;
+  lastWall = performance.now();
+  loop(id);
+}
+
+async function loop(id) {
+  while (id === runId && mode) {
+    const wall = performance.now();
+    const gap = wall - lastWall;
+    lastWall = wall;
+    try {
+      const frame = await session.inferBody();
+      if (!frame || id !== runId) continue;
+      paintPreview(view.canvas, frame);
+      const vector = frame.waiting ? null : featuresFromPose(frame.pose);
+      const idle = Math.max(0, gap - (frame.inferenceMs ?? 0));
+      if (mode === 'teach') teachFrame(vector);
+      if (mode === 'try') tryFrame(vector, performance.now(), idle);
+      if (mode === 'play') playFrame(vector, performance.now(), idle);
+    } catch (error) {
+      if (id === runId) halt(lensError(error));
+      break;
+    }
+    await nextFrame();
+  }
+}
+
+function teachFrame(vector) {
+  const movement = movementById(captureId);
+  if (!movement) return;
+  if (!vector) {
+    view.setSeen('Sit in the middle so both shoulders show.');
+    return;
+  }
+  view.setSeen('I can see you. Hold this pose.');
+  const now = performance.now();
+  if (now - lastSampleAt < 200) return;
+  lastSampleAt = now;
+  const have = working.samples.filter((sample) => sample.movementId === captureId).length;
+  if (have >= captureGoal) return;
+  working.samples.push({ movementId: captureId, vector });
+  const next = have + 1;
+  view.setCounts(working);
+  view.setLearnStatus(`Learning “${movement.name}” ${next} / ${captureGoal}`, 'wait');
+  if (next >= captureGoal) finishCapture(movement.name);
+}
+
+function finishCapture(name) {
+  keepPreviewLoop();
+  refreshLearn();
+  if (learned.ok) remember(`“${name}” is saved. These movements can be told apart.`);
+  else if (learned.errors[0]?.includes('too alike')) remember(learned.errors[0]);
+  else remember(`“${name}” is saved. Some movements still need to be taught.`);
+}
+
+function tryFrame(vector, now, idle) {
+  if (!learned.model || !trigger) return;
+  const result = vector
+    ? acceptedPose(vector, learned.model, working.strictness)
+    : { id: null, confidence: 0 };
+  const predictions = result.id
+    ? [{ className: result.id, probability: result.confidence }]
+    : [];
+  const outcome = trigger.processFrame(predictions, Boolean(vector), now, idle);
+  if (!vector) {
+    view.setTryStatus('I can’t see a person. Sit in the middle of the frame.', 'wait');
+    return;
+  }
+  if (outcome.emitted) {
+    const notes = movementById(outcome.emitted.className)?.notes ?? [];
+    const name = movementById(outcome.emitted.className)?.name ?? 'this movement';
+    const played = audio.play(notes, {
+      duration: musicConfig.durationSeconds,
+      velocity: musicConfig.velocity,
+    });
+    view.setTryStatus(
+      played.played ? `“${name}” played ${notes.join(' ')}` : `I recognized “${name}”, but nothing played.`,
+      played.played ? 'ready' : 'wait',
+    );
+    return;
+  }
+  if (outcome.blocked === 'need-neutral') {
+    const seen = movementById(outcome.seen)?.name ?? 'this movement';
+    view.setTryStatus(`I see “${seen}”. Return to rest first.`, 'wait');
+    return;
+  }
+  if (outcome.state === 'ARMED' || outcome.state === 'LOCKED') {
+    view.setTryStatus(outcome.state === 'LOCKED' ? 'Ready for another movement.' : 'Ready for a movement.', 'ready');
+    return;
+  }
+  view.setTryStatus('Return to rest first.', 'idle');
+}
+
+function namedMovement(id, activity = working) {
+  return activity?.movements.find((movement) => movement.id === id) ?? null;
+}
+
+function playFrame(vector, now, idle) {
+  if (!sessionModel || !trigger || paused || !sessionActivity) return;
+  const result = vector
+    ? acceptedPose(vector, sessionModel, sessionActivity.strictness)
+    : { id: null, confidence: 0 };
+  const predictions = result.id
+    ? [{ className: result.id, probability: result.confidence }]
+    : [];
+  const outcome = trigger.processFrame(predictions, Boolean(vector), now, idle);
+  if (!vector) {
+    view.setPlayCue('Sit in the middle.', 'wait');
+    view.setPlayDetail('Both shoulders need to show.');
+    return;
+  }
+  if (outcome.emitted) {
+    const movement = namedMovement(outcome.emitted.className, sessionActivity);
+    const notes = movement?.notes ?? [];
+    const name = movement?.name?.trim() || 'Movement';
+    const played = audio.play(notes, {
+      duration: musicConfig.durationSeconds,
+      velocity: musicConfig.velocity,
+    });
+    const times = (sessionCounts.get(outcome.emitted.className) ?? 0) + 1;
+    sessionCounts.set(outcome.emitted.className, times);
+    view.setPlayCue(name, 'ready');
+    view.setPlayDetail(played.played ? `Sound: ${notes.join(' ')}` : 'Muted.');
+    return;
+  }
+  if (outcome.blocked === 'need-neutral') {
+    view.setPlayCue('Return to rest.', 'wait');
+    view.setPlayDetail('Start from rest. Then a new movement can play without going back.');
+    return;
+  }
+  if (outcome.state === 'ARMED' || outcome.state === 'LOCKED') {
+    view.setPlayCue('Ready.', 'ready');
+    view.setPlayDetail(outcome.state === 'LOCKED' ? 'Do another movement, or return to rest to repeat one.' : '');
+    return;
+  }
+  view.setPlayCue('Return to rest.', 'idle');
+  view.setPlayDetail('');
+}
+
+async function startPlay(activity) {
+  if (opening) return;
+  const snapshot = structuredClone(activity);
+  const ready = buildModel(snapshot.samples, snapshot.movements);
+  if (!canPlay(snapshot) || !ready.model) {
+    showLibrary('Finish this activity before playing.');
+    return;
+  }
+  halt();
+  working = null;
+  sessionActivity = snapshot;
+  sessionModel = ready.model;
+  sessionCounts = new Map();
+  paused = false;
+  audio.setMuted(false);
+  view.showPlay(snapshot);
+  opening = true;
+  try {
+    await audio.unlock();
+    audio.setVolume(snapshot.volumeDb ?? musicConfig.volumeDb);
+    await openLens();
+  } catch (error) {
+    if (sessionActivity) {
+      view.setPlayCue('The camera did not open.', 'wait');
+      view.setPlayDetail(lensError(error));
+    }
+    return;
+  } finally {
+    opening = false;
+  }
+  if (!sessionActivity || !session.webcam) {
+    halt();
+    return;
+  }
+  trigger = triggerFor(sessionActivity);
+  mode = 'play';
+  beginLoop();
+}
+
+function endPlay() {
+  const activity = sessionActivity;
+  const counts = sessionCounts;
+  sessionActivity = null;
+  sessionModel = null;
+  paused = false;
+  audio.setMuted(false);
+  halt();
+  if (!activity) {
+    showLibrary();
+    return;
+  }
+  view.showPlaySummary(activity, counts);
+}
+
+function cancelCountdown() {
+  countdownToken += 1;
+  countdownFor = null;
+  window.clearTimeout(countdownTimer);
+  view.setCountdown('');
+}
+
+function beginCountdown(movement) {
+  const token = ++countdownToken;
+  countdownFor = movement.id;
+  let left = 5;
+  view.setCountdown(String(left));
+  view.setLearnStatus(`Get ready for “${movement.name}”.`, 'wait');
+  const tick = () => {
+    if (token !== countdownToken) return;
+    left -= 1;
+    if (left <= 0) {
+      countdownFor = null;
+      view.setCountdown('');
+      if (!working || view.step() !== 2 || captureId !== movement.id) return;
+      mode = 'teach';
+      lastSampleAt = 0;
+      view.setLearnStatus(`Hold “${movement.name}”.`, 'wait');
+      return;
+    }
+    view.setCountdown(String(left));
+    countdownTimer = window.setTimeout(tick, 1000);
+  };
+  countdownTimer = window.setTimeout(tick, 1000);
+}
+
+function halt(message) {
+  cancelCountdown();
+  mode = null;
+  captureId = null;
+  trigger = null;
+  runId += 1;
+  session.releaseCamera();
+  paintPreview(view.canvas, null);
+  view.setRecording(null);
+  view.setSeen('');
+  if (message) view.setMessage(message);
+}
+
+function nextFrame() {
+  return new Promise((resolve) => {
+    window.requestAnimationFrame(() => resolve());
+  });
+}
+
+function releaseLens() {
+  if (mode || session.webcam) halt();
+}
+
+function showsCamera(step = view.step()) {
+  return step === 2 || step === 4;
+}
+
+function keepPreviewLoop() {
+  cancelCountdown();
+  captureId = null;
+  view.setRecording(null);
+  view.setSeen('');
+  if (showsCamera() && session.webcam) {
+    mode = 'preview';
+    return;
+  }
+  mode = null;
+  runId += 1;
+}
+
+async function startPreview() {
+  if (opening || !working || !showsCamera()) return;
+  if ((mode === 'preview' || mode === 'teach' || mode === 'try') && session.webcam) return;
+  opening = true;
+  try {
+    await openLens();
+  } catch (error) {
+    view.setMessage(lensError(error));
+    return;
+  } finally {
+    opening = false;
+  }
+  if (!working || !showsCamera()) {
+    releaseLens();
+    return;
+  }
+  if (mode === 'teach' || mode === 'try') return;
+  mode = 'preview';
+  beginLoop();
+}
+
+function goToStep(index) {
+  if (!working) return;
+  const done = index === 'done';
+  const target = done ? view.step() : Number(index);
+  const forward = done || target > view.step();
+  syncFromForm();
+  if (forward && !working.name.trim()) {
+    view.setMessage('Give this activity a name.');
+    releaseLens();
+    view.showStep(0);
+    return;
+  }
+  if (forward && (done || target > 1)) {
+    const blocking = activityIssues(working).filter((issue) => !issue.startsWith('Give “'));
+    if (blocking.length > 0) {
+      view.setMessage(blocking[0]);
+      releaseLens();
+      view.showStep(1);
+      return;
+    }
+  }
+  if (done) {
+    finishWizard();
+    return;
+  }
+  const keepCamera = showsCamera(target) && showsCamera() && session.webcam;
+  if (keepCamera && mode !== 'preview') {
+    captureId = null;
+    trigger = null;
+    view.setRecording(null);
+    view.setSeen('');
+    audio.releaseAll();
+    mode = 'preview';
+  } else if (!keepCamera) {
+    releaseLens();
+  }
+  view.setMessage('');
+  view.showStep(target);
+  if (showsCamera(target)) startPreview();
+}
+
+function finishWizard() {
+  const title = working.name.trim() || 'Untitled activity';
+  halt();
+  try {
+    store.save(working);
+    working = null;
+    showLibrary(`“${title}” saved.`);
+  } catch (error) {
+    view.showEditor(4);
+    view.setMessage(error instanceof Error ? error.message : 'This could not be saved.');
+  }
+}
+
+function openActivity(activity) {
+  halt();
+  working = activity;
+  view.fill(working);
+  view.showEditor(0);
+  view.setMessage('');
+  view.setTryStatus('Teach the movements, then try them here.', 'idle');
+  refreshLearn();
+}
+
+function showLibrary(message = '') {
+  view.renderLibrary(store.list());
+  view.setLibraryMessage(message);
+  view.showLibrary();
+}
+
+view.newActivity.addEventListener('click', () => {
+  openActivity(store.create());
+});
+
+document.querySelector('[data-back]').addEventListener('click', () => {
+  if (!working) {
+    showLibrary();
+    return;
+  }
+  syncFromForm();
+  const title = working.name.trim() || 'Untitled activity';
+  halt();
+  try {
+    store.save(working);
+    working = null;
+    showLibrary(`“${title}” saved.`);
+  } catch (error) {
+    view.showEditor(view.step());
+    view.setMessage(error instanceof Error ? error.message : 'This could not be saved.');
+  }
+});
+
+view.save.addEventListener('click', () => {
+  syncFromForm();
+  remember('Saved. You can continue next time.');
+});
+
+view.stepNext.addEventListener('click', () => {
+  if (view.step() === 4) goToStep('done');
+  else goToStep(view.step() + 1);
+});
+
+view.stepBack.addEventListener('click', () => {
+  goToStep(view.step() - 1);
+});
+
+view.stepNav.addEventListener('click', (event) => {
+  const stepButton = event.target.closest('[data-step]');
+  if (!stepButton) return;
+  goToStep(Number(stepButton.dataset.step));
+});
+
+view.addMovement.addEventListener('click', () => {
+  syncFromForm();
+  working = addMovement(working);
+  view.renderMovements(working);
+  view.renderTeach(working);
+  view.renderSounds(working);
+  const inputs = view.movementList.querySelectorAll('[data-movement]');
+  inputs[inputs.length - 1]?.focus();
+  refreshLearn();
+});
+
+view.movementList.addEventListener('input', (event) => {
+  const id = event.target.dataset?.movement;
+  if (!id || !working) return;
+  working = renameMovement(working, id, event.target.value);
+  view.renderTeach(working);
+  view.renderSounds(working);
+  if (mode !== 'teach') refreshLearn();
+});
+
+view.movementList.addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (!button || !working) return;
+  const { id, action } = button.dataset;
+  if (action === 'remove') {
+    if (countdownFor === id) {
+      cancelCountdown();
+      captureId = null;
+      view.setRecording(null);
+    }
+    if (mode === 'teach' && captureId === id) keepPreviewLoop();
+    syncFromForm();
+    working = removeMovement(working, id);
+    view.renderMovements(working);
+    view.renderTeach(working);
+    view.renderSounds(working);
+    refreshLearn();
+  }
+});
+
+async function startCapture(id) {
+  if (opening || !working) return;
+  syncFromForm();
+  const movement = movementById(id);
+  if (!movement?.name.trim()) {
+    view.setMessage('Name this movement first.');
+    return;
+  }
+  if (countdownFor === id) {
+    cancelCountdown();
+    captureId = null;
+    view.setRecording(null);
+    refreshLearn();
+    return;
+  }
+  if (countdownFor) cancelCountdown();
+  if (mode === 'teach' && captureId === id) {
+    keepPreviewLoop();
+    refreshLearn();
+    view.setMessage('Stopped here. What was captured is kept.');
+    return;
+  }
+  const loopRunning = mode === 'preview' || mode === 'teach';
+  if (mode === 'try') {
+    mode = null;
+    trigger = null;
+    runId += 1;
+    view.setRecording(null);
+  }
+  opening = true;
+  try {
+    await openLens();
+  } catch (error) {
+    view.setMessage(lensError(error));
+    return;
+  } finally {
+    opening = false;
+  }
+  if (!working || view.step() !== 2) {
+    releaseLens();
+    return;
+  }
+  const have = working.samples.filter((sample) => sample.movementId === id).length;
+  captureId = id;
+  captureGoal = have >= MIN_SAMPLES ? have + MIN_SAMPLES : MIN_SAMPLES;
+  mode = 'preview';
+  view.setRecording(id);
+  beginCountdown(movement);
+  if (!loopRunning) beginLoop();
+}
+
+function redo(id) {
+  if (countdownFor === id) {
+    cancelCountdown();
+    captureId = null;
+    view.setRecording(null);
+  }
+  if (mode === 'teach' && captureId === id) keepPreviewLoop();
+  working.samples = working.samples.filter((sample) => sample.movementId !== id);
+  view.setCounts(working);
+  refreshLearn();
+  view.setMessage('This movement’s recording was cleared. You can capture it again.');
+}
+
+view.teachList.addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (!button || !working) return;
+  const { id, action } = button.dataset;
+  if (action === 'capture') startCapture(id);
+  if (action === 'redo') redo(id);
+});
+
+view.soundList.addEventListener('click', async (event) => {
+  const button = event.target.closest('button');
+  if (!button || !working) return;
+  const id = button.dataset.sound || button.dataset.id;
+  const movement = movementById(id);
+  if (!movement) return;
+  if (button.dataset.pitch) {
+    const octave = Number(String(movement.notes[0] ?? 'C4').match(/(-?\d+)$/)?.[1] ?? 4);
+    replaceNotes(id, movementNotes(movement.notes, button.dataset.pitch, octave));
+    view.renderSounds(working);
+    return;
+  }
+  if (button.dataset.octave) {
+    replaceNotes(id, setOctave(movement.notes, Number(button.dataset.octave)));
+    view.renderSounds(working);
+    return;
+  }
+  if (button.dataset.action !== 'listen') return;
+  try {
+    await audio.unlock();
+    audio.setVolume(Number(view.volume.value));
+    const outcome = audio.play(movement.notes, {
+      duration: musicConfig.durationSeconds,
+      velocity: musicConfig.velocity,
+    });
+    view.setMessage(outcome.played ? `This is ${movement.notes.join(' ')}.` : 'Nothing played. Press Listen again.');
+  } catch {
+    view.setMessage('Sound is not ready. Press Listen again.');
+  }
+});
+
+view.volume.addEventListener('input', () => {
+  const value = Number(view.volume.value);
+  if (working) working.volumeDb = value;
+  audio.setVolume(value);
+});
+
+view.strictness.addEventListener('change', () => {
+  if (!working) return;
+  working.strictness = view.strictness.value;
+  if (mode === 'try') {
+    trigger = triggerFor(working);
+    view.setTryStatus('Return to rest first.', 'idle');
+  }
+});
+
+view.tryButton.addEventListener('click', async () => {
+  if (opening || !working) return;
+  syncFromForm();
+  refreshLearn();
+  if (!learned.ok) {
+    view.setMessage(learned.errors[0] || 'Teach the movements first.');
+    return;
+  }
+  const issues = activityIssues(working);
+  if (issues.length > 0) {
+    view.setMessage(issues[0]);
+    return;
+  }
+  const loopRunning = (mode === 'preview' || mode === 'try') && session.webcam;
+  if (!loopRunning && mode) {
+    mode = null;
+    captureId = null;
+    trigger = null;
+    runId += 1;
+    view.setRecording(null);
+  }
+  opening = true;
+  try {
+    await audio.unlock();
+    audio.setVolume(working.volumeDb);
+    await openLens();
+  } catch (error) {
+    view.setMessage(lensError(error));
+    return;
+  } finally {
+    opening = false;
+  }
+  if (!working || view.step() !== 4) {
+    releaseLens();
+    return;
+  }
+  trigger = triggerFor(working);
+  mode = 'try';
+  view.setTryStatus('Return to rest. Once rest is steady, do a movement.', 'wait');
+  if (!loopRunning) beginLoop();
+});
+
+view.stopTry.addEventListener('click', () => {
+  if (mode !== 'try') return;
+  trigger = null;
+  audio.releaseAll();
+  if (showsCamera() && session.webcam) mode = 'preview';
+  else {
+    mode = null;
+    runId += 1;
+  }
+  view.setTryStatus('Stopped. The camera is still on, so you can try again.', 'idle');
+});
+
+view.playBack.addEventListener('click', () => {
+  if (sessionActivity) endPlay();
+  else showLibrary();
+});
+
+view.playPause.addEventListener('click', () => {
+  if (!sessionActivity || mode !== 'play') return;
+  paused = !paused;
+  view.setPaused(paused);
+  if (paused) {
+    audio.releaseAll();
+    view.setPlayCue('Paused.', 'idle');
+    view.setPlayDetail('Press Resume, then return to rest.');
+    return;
+  }
+  trigger = triggerFor(sessionActivity);
+  view.setPlayCue('Return to rest.', 'idle');
+  view.setPlayDetail('');
+});
+
+view.playMute.addEventListener('click', () => {
+  if (!sessionActivity) return;
+  const next = !audio.isMuted();
+  audio.setMuted(next);
+  view.setMuted(next);
+});
+
+view.playStop.addEventListener('click', () => {
+  if (sessionActivity) endPlay();
+});
+
+view.playStrictness.addEventListener('change', () => {
+  if (!sessionActivity) return;
+  const value = view.playStrictness.value;
+  sessionActivity = { ...sessionActivity, strictness: value };
+  if (mode === 'play' && !paused) trigger = triggerFor(sessionActivity);
+  view.setPlayDetail('Match updated. Return to rest.');
+  const stored = store.list().find((item) => item.id === sessionActivity.id);
+  if (!stored) return;
+  try {
+    store.save({ ...stored, strictness: value });
+  } catch (error) {
+    view.setPlayDetail(error instanceof Error ? error.message : 'This could not be saved.');
+  }
+});
+
+view.activityList.addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const { id, action } = button.dataset;
+  if (action === 'play') {
+    const found = store.list().find((item) => item.id === id);
+    if (found) startPlay(found);
+    return;
+  }
+  if (action === 'open') {
+    const found = store.list().find((item) => item.id === id);
+    if (found) openActivity(found);
+  }
+  if (action === 'delete') {
+    if (!view.takeDelete(id)) {
+      view.markDelete(id);
+      return;
+    }
+    store.remove(id);
+    showLibrary('Deleted.');
+  }
+});
+
+paintPreview(view.canvas, null);
+showLibrary();
