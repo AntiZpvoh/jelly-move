@@ -219,9 +219,8 @@ h2 {
 }
 
 #play-view .preview-frame canvas {
-  aspect-ratio: 16 / 9;
-  object-fit: contain;
-  border-radius: 12px;
+  height: auto;
+  border-radius: 0;
 }
 
 #play-feedback {
@@ -484,8 +483,8 @@ h3 {
 .teach-layout {
   display: grid;
   grid-template-columns: minmax(240px, 420px) minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
+  gap: 48px;
+  align-items: center;
 }
 
 .preview-frame {
@@ -493,7 +492,8 @@ h3 {
   background: var(--color-charcoal);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
-  padding: 8px;
+  padding: 0;
+  overflow: hidden;
 }
 
 .capture-count {
@@ -520,7 +520,7 @@ canvas {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 8px;
+  border-radius: 0;
   background: var(--color-charcoal);
 }
 

@@ -196,12 +196,23 @@ export class PoseSession {
   }
 }
 
+function sizeCanvas(target, sourceWidth, sourceHeight) {
+  const maxEdge = 640;
+  const aspect = sourceWidth / sourceHeight;
+  const width = aspect >= 1 ? maxEdge : Math.max(1, Math.round(maxEdge * aspect));
+  const height = aspect >= 1 ? Math.max(1, Math.round(maxEdge / aspect)) : maxEdge;
+  if (target.width === width && target.height === height) return;
+  target.width = width;
+  target.height = height;
+}
+
 export function paintPreview(target, frame) {
+  const video = frame?.video;
+  if (video?.videoWidth) sizeCanvas(target, video.videoWidth, video.videoHeight);
   const ctx = target.getContext('2d');
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#1c1c1c';
   ctx.fillRect(0, 0, target.width, target.height);
-  const video = frame?.video;
   if (!video?.videoWidth) {
     paintIdle(ctx, target);
     return;
