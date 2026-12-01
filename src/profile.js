@@ -1,4 +1,4 @@
-import { MODEL_PATH, musicConfig, triggerConfig } from './config.js';
+import { musicConfig, triggerConfig } from './config.js';
 import { DEFAULT_MAPPING, noteToMidi } from './mapping.js';
 import { classTitle } from './ui.js';
 
@@ -42,7 +42,7 @@ export function createDraft(overrides = {}) {
     status: 'draft',
     basedOnVersion: overrides.basedOnVersion ?? null,
     neutralClass: 'Neutral',
-    modelBaseUrl: overrides.modelBaseUrl ?? MODEL_PATH,
+    modelBaseUrl: overrides.modelBaseUrl ?? '/models/mvp1/right-left/',
     modelVersion: overrides.modelVersion ?? 'v1',
     activationConfidence: overrides.activationConfidence ?? triggerConfig.activationConfidence,
     neutralConfidence: overrides.neutralConfidence ?? triggerConfig.neutralConfidence,

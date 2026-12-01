@@ -11,44 +11,142 @@ import {
 } from '../src/activity.js';
 import { createActivityStore, memoryStorage } from '../src/activity-store.js';
 import {
+  DISTANCE_FLOOR,
   acceptedPose,
   buildModel,
   featuresFromPose,
   MIN_SAMPLES,
+  poseDistance,
 } from '../src/body-model.js';
 
 function pose(points) {
-  return {
-    keypoints: Object.entries(points).map(([part, value]) => ({
-      part,
-      score: value[2],
-      position: { x: value[0], y: value[1] },
-    })),
-  };
+  const world = {};
+  for (const [part, value] of Object.entries(points)) {
+    world[part] = { x: value[0], y: value[1], z: value[2] ?? 0, visibility: value[3] ?? value[2] };
+  }
+  return { world };
 }
 
 const shoulders = {
-  nose: [200, 40, 0.9],
-  leftShoulder: [160, 120, 0.9],
-  rightShoulder: [240, 120, 0.9],
-  leftElbow: [140, 200, 0.8],
-  rightElbow: [260, 200, 0.8],
-  leftWrist: [130, 280, 0.8],
-  rightWrist: [270, 280, 0.8],
+  nose: [0, -0.55, 0, 0.9],
+  leftShoulder: [-0.18, -0.4, 0, 0.95],
+  rightShoulder: [0.18, -0.4, 0, 0.95],
+  leftElbow: [-0.28, -0.15, 0, 0.9],
+  rightElbow: [0.28, -0.15, 0, 0.9],
+  leftWrist: [-0.32, 0.05, 0, 0.9],
+  rightWrist: [0.32, 0.05, 0, 0.9],
+  leftHip: [-0.1, 0, 0, 0.9],
+  rightHip: [0.1, 0, 0, 0.9],
+  leftKnee: [-0.12, 0.4, 0, 0.8],
+  rightKnee: [0.12, 0.4, 0, 0.8],
+  leftAnkle: [-0.12, 0.8, 0, 0.7],
+  rightAnkle: [0.12, 0.8, 0, 0.7],
 };
 
 test('a pose becomes comparable, and a missing person does not', () => {
   assert.equal(featuresFromPose(null), null);
-  assert.equal(featuresFromPose(pose({ nose: [1, 1, 0.9] })), null);
+  assert.equal(featuresFromPose(pose({ nose: [0, -0.5, 0, 0.9] })), null);
+  assert.equal(featuresFromPose(pose({
+    ...shoulders,
+    leftShoulder: [-0.18, -0.4, 0, 0.2],
+  })), null);
   const features = featuresFromPose(pose(shoulders));
-  assert.ok(features.length > 10);
-  const raised = featuresFromPose(pose({ ...shoulders, rightWrist: [270, 40, 0.9] }));
+  assert.equal(features.length, 52);
+  const raised = featuresFromPose(pose({ ...shoulders, rightWrist: [0.32, -0.75, 0, 0.95] }));
   assert.notDeepEqual(features, raised);
+});
+
+test('learning does not crash when the legs are out of frame', () => {
+  const seated = { ...shoulders };
+  for (const part of ['leftHip', 'rightHip', 'leftKnee', 'rightKnee', 'leftAnkle', 'rightAnkle']) {
+    seated[part] = [0, 0, 0, 0.1];
+  }
+  const rest = featuresFromPose(pose(seated));
+  const raised = featuresFromPose(pose({ ...seated, rightWrist: [0.32, -0.75, 0, 0.95] }));
+  const learned = buildModel([
+    ...Array.from({ length: MIN_SAMPLES }, () => ({ movementId: 'rest', vector: rest })),
+    ...Array.from({ length: MIN_SAMPLES }, () => ({ movementId: 'arm', vector: raised })),
+  ], [
+    { id: 'rest', name: 'Rest' },
+    { id: 'arm', name: 'Raise right hand' },
+  ]);
+  assert.equal(learned.ok, true, learned.errors.join(' '));
+  assert.equal(acceptedPose(raised, learned.model, 'normal').id, 'arm');
+});
+
+test('learning does not crash when only the head and shoulders are visible', () => {
+  const sparse = {};
+  for (const [part, value] of Object.entries(shoulders)) {
+    const keep = part === 'nose' || part.endsWith('Shoulder');
+    sparse[part] = keep ? value : [0, 0, 0, 0.1];
+  }
+  const rest = featuresFromPose(pose(sparse));
+  const same = featuresFromPose(pose(sparse));
+  const learned = buildModel([
+    ...Array.from({ length: MIN_SAMPLES }, () => ({ movementId: 'rest', vector: rest })),
+    ...Array.from({ length: MIN_SAMPLES }, () => ({ movementId: 'arm', vector: same })),
+  ], [
+    { id: 'rest', name: 'Rest' },
+    { id: 'arm', name: 'Raise right hand' },
+  ]);
+  assert.equal(learned.ok, false);
+  assert.match(learned.errors[0], /too alike|enough of the body/);
+});
+
+test('a hidden wrist counts as missing, not as a wrist at the hip', () => {
+  const full = featuresFromPose(pose(shoulders));
+  const hidden = featuresFromPose(pose({ ...shoulders, rightWrist: [0, 0, 0, 0.1] }));
+  const atOrigin = featuresFromPose(pose({ ...shoulders, rightWrist: [0, 0, 0, 0.9] }));
+  const raised = featuresFromPose(pose({ ...shoulders, rightWrist: [0.32, -0.75, 0, 0.95] }));
+  assert.equal(poseDistance(full, hidden), 1);
+  assert.notEqual(poseDistance(full, hidden), poseDistance(full, atOrigin));
+  assert.ok(poseDistance(full, raised) > poseDistance(full, hidden));
+});
+
+test('raising opposite hands still counts as two movements', () => {
+  const shared = { ...shoulders };
+  const leftUp = featuresFromPose(pose({
+    ...shared,
+    leftWrist: [-0.4, -0.8, 0, 0.95],
+    rightWrist: [0.32, 0.05, 0, 0.1],
+  }));
+  const rightUp = featuresFromPose(pose({
+    ...shared,
+    leftWrist: [-0.32, 0.05, 0, 0.1],
+    rightWrist: [0.4, -0.8, 0, 0.95],
+  }));
+  const learned = buildModel([
+    ...Array.from({ length: MIN_SAMPLES }, () => ({ movementId: 'left', vector: leftUp })),
+    ...Array.from({ length: MIN_SAMPLES }, () => ({ movementId: 'right', vector: rightUp })),
+  ], [
+    { id: 'left', name: 'left' },
+    { id: 'right', name: 'right' },
+  ]);
+  assert.equal(learned.ok, true, learned.errors.join(' '));
+  assert.equal(acceptedPose(leftUp, learned.model, 'strict').id, 'left');
+  assert.equal(acceptedPose(rightUp, learned.model, 'strict').id, 'right');
+});
+
+test('a small change of a taught pose still matches, and the other pose does not', () => {
+  const rest = featuresFromPose(pose(shoulders));
+  const raised = featuresFromPose(pose({ ...shoulders, rightWrist: [0.32, -0.75, 0, 0.95] }));
+  const learned = buildModel([
+    ...Array.from({ length: MIN_SAMPLES }, () => ({ movementId: 'rest', vector: rest })),
+    ...Array.from({ length: MIN_SAMPLES }, () => ({ movementId: 'arm', vector: raised })),
+  ], [
+    { id: 'rest', name: 'Rest' },
+    { id: 'arm', name: 'Raise right hand' },
+  ]);
+  assert.equal(learned.ok, true, learned.errors.join(' '));
+  assert.equal(learned.model.maxDistance, DISTANCE_FLOOR);
+  const nudged = featuresFromPose(pose({ ...shoulders, rightWrist: [0.36, -0.7, 0.02, 0.95] }));
+  assert.equal(acceptedPose(nudged, learned.model, 'normal').id, 'arm');
+  assert.equal(acceptedPose(rest, learned.model, 'strict').id, 'rest');
 });
 
 test('eight examples of two different poses can be told apart', () => {
   const rest = featuresFromPose(pose(shoulders));
-  const raised = featuresFromPose(pose({ ...shoulders, rightWrist: [270, 20, 0.95] }));
+  const raised = featuresFromPose(pose({ ...shoulders, rightWrist: [0.32, -0.8, 0, 0.95] }));
   const movements = [
     { id: 'rest', name: 'Rest' },
     { id: 'arm', name: 'Raise right hand' },
@@ -113,4 +211,44 @@ test('an activity keeps its actions and sounds, and rest cannot be removed', () 
   assert.deepEqual(activityIssues({ ...again, movements: [again.movements[0]] }), ['Add one movement the participant can do.']);
   assert.deepEqual(setOctave(['C4', 'E4'], 5), ['C5', 'E5']);
   assert.deepEqual(movementNotes(['C4'], 'E', 4), ['C4', 'E4']);
+});
+
+test('an older activity keeps its name and notes and drops outdated samples', () => {
+  const storage = memoryStorage();
+  storage.setItem('jelly-move.activities.v1', JSON.stringify({
+    activities: [{
+      id: 'old',
+      name: 'Raise your hand',
+      movements: [
+        { id: 'rest', name: 'Rest', notes: [] },
+        { id: 'arm', name: 'Raise right hand', notes: ['C4'] },
+      ],
+      samples: [{ movementId: 'arm', vector: [1, 2, 3] }],
+      strictness: 'loose',
+      volumeDb: -18,
+      updatedAt: '2026-11-30T00:00:00.000Z',
+    }],
+  }));
+  storage.setItem('jelly-move.activities.v2', JSON.stringify({
+    activities: [{
+      id: 'kept',
+      name: 'Already new',
+      movements: [{ id: 'rest', name: 'Rest', notes: [] }],
+      samples: [],
+      strictness: 'normal',
+      updatedAt: '2026-11-30T01:00:00.000Z',
+    }],
+  }));
+  const kept = createActivityStore(storage).list();
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].name, 'Already new');
+
+  const fresh = memoryStorage();
+  fresh.setItem('jelly-move.activities.v1', storage.getItem('jelly-move.activities.v1'));
+  const migrated = createActivityStore(fresh).list()[0];
+  assert.equal(migrated.name, 'Raise your hand');
+  assert.deepEqual(migrated.movements[1].notes, ['C4']);
+  assert.equal(migrated.strictness, 'loose');
+  assert.deepEqual(migrated.samples, []);
+  assert.match(fresh.getItem('jelly-move.activities.v2'), /Raise your hand/);
 });

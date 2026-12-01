@@ -19,9 +19,8 @@ import {
   buildModel,
   featuresFromPose,
 } from './body-model.js';
-import { MODEL_PATH, musicConfig, triggerConfig } from './config.js';
+import { musicConfig, triggerConfig } from './config.js';
 import { createPrepareView } from './design-ui.js';
-import { normalizeModelBase } from './model-source.js';
 import { paintPreview, PoseSession } from './pose.js';
 import { createTrigger } from './trigger.js';
 
@@ -118,7 +117,8 @@ function replaceNotes(id, notes) {
 function remember(successText) {
   try {
     working = store.save(working);
-    if (successText) view.setMessage(successText);
+    if (successText && view.step() === 4) view.setTryStatus('Saved. Press Done to leave.', 'ready');
+    else if (successText) view.setMessage(successText);
   } catch (error) {
     view.setMessage(error instanceof Error ? error.message : 'This could not be saved.');
   }
@@ -126,20 +126,26 @@ function remember(successText) {
 
 function lensError(error) {
   const text = error instanceof Error ? error.message : '';
-  if (/Allow the camera|cannot open the camera/.test(text)) return text;
-  if (/model\.json|metadata|tracking|fetch|Failed|network/i.test(text)) {
+  if (/Allow the camera|cannot open the camera|did not load/.test(text)) return text;
+  if (/model\.json|metadata|fetch|Failed|network/i.test(text)) {
     return 'Body tracking is not ready. Check your connection and try again.';
   }
   return text || 'The camera did not open.';
 }
 
 async function openLens() {
-  if (!session.model) {
-    view.setMessage('Opening the camera. The first time takes a moment.');
-    const base = normalizeModelBase(MODEL_PATH, window.location.href);
-    await session.loadUrl(base);
+  if (session.hasCamera()) {
+    view.setMessage('');
+    return;
   }
-  if (!session.webcam) await session.openCamera();
+  view.setMessage('Opening the camera. The first time takes a moment.');
+  try {
+    if (!session.hasTracker()) await session.load();
+    await session.openCamera();
+  } catch (error) {
+    session.releaseCamera();
+    throw error;
+  }
   view.setMessage('');
 }
 
@@ -155,7 +161,9 @@ async function loop(id) {
     const gap = wall - lastWall;
     lastWall = wall;
     try {
-      const frame = await session.inferBody();
+      const frame = mode === 'preview' && view.step() === 4
+        ? session.currentFrame()
+        : await session.inferBody();
       if (!frame || id !== runId) continue;
       paintPreview(view.canvas, frame);
       const vector = frame.waiting ? null : featuresFromPose(frame.pose);
@@ -317,7 +325,7 @@ async function startPlay(activity) {
   } finally {
     opening = false;
   }
-  if (!sessionActivity || !session.webcam) {
+  if (!sessionActivity || !session.hasCamera()) {
     halt();
     return;
   }
@@ -378,8 +386,16 @@ function halt(message) {
   captureId = null;
   trigger = null;
   runId += 1;
-  session.releaseCamera();
-  paintPreview(view.canvas, null);
+  try {
+    session.releaseCamera();
+  } catch {
+    // Shutting the camera off must not trap Save or Done.
+  }
+  try {
+    paintPreview(view.canvas, null);
+  } catch {
+    // The preview can already be gone.
+  }
   view.setRecording(null);
   view.setSeen('');
   if (message) view.setMessage(message);
@@ -392,7 +408,7 @@ function nextFrame() {
 }
 
 function releaseLens() {
-  if (mode || session.webcam) halt();
+  if (mode || session.hasCamera()) halt();
 }
 
 function showsCamera(step = view.step()) {
@@ -404,7 +420,7 @@ function keepPreviewLoop() {
   captureId = null;
   view.setRecording(null);
   view.setSeen('');
-  if (showsCamera() && session.webcam) {
+  if (showsCamera() && session.hasCamera()) {
     mode = 'preview';
     return;
   }
@@ -414,12 +430,14 @@ function keepPreviewLoop() {
 
 async function startPreview() {
   if (opening || !working || !showsCamera()) return;
-  if ((mode === 'preview' || mode === 'teach' || mode === 'try') && session.webcam) return;
+  if ((mode === 'preview' || mode === 'teach' || mode === 'try') && session.hasCamera()) return;
   opening = true;
   try {
     await openLens();
   } catch (error) {
-    view.setMessage(lensError(error));
+    const text = lensError(error);
+    if (view.step() === 4) view.setTryStatus(text, 'wait');
+    else view.setMessage(text);
     return;
   } finally {
     opening = false;
@@ -458,7 +476,7 @@ function goToStep(index) {
     finishWizard();
     return;
   }
-  const keepCamera = showsCamera(target) && showsCamera() && session.webcam;
+  const keepCamera = showsCamera(target) && showsCamera() && session.hasCamera();
   if (keepCamera && mode !== 'preview') {
     captureId = null;
     trigger = null;
@@ -471,7 +489,22 @@ function goToStep(index) {
   }
   view.setMessage('');
   view.showStep(target);
+  if (target === 4) explainTry();
   if (showsCamera(target)) startPreview();
+}
+
+function explainTry() {
+  refreshLearn();
+  if (!learned.ok) {
+    view.setTryStatus(learned.errors[0] || 'Teach the movements first.', 'wait');
+    return;
+  }
+  const issue = activityIssues(working)[0];
+  if (issue) {
+    view.setTryStatus(issue, 'wait');
+    return;
+  }
+  view.setTryStatus('Return to rest, then press Try.', 'ready');
 }
 
 function finishWizard() {
@@ -704,19 +737,20 @@ view.strictness.addEventListener('change', () => {
 });
 
 view.tryButton.addEventListener('click', async () => {
-  if (opening || !working) return;
+  if (!working) return;
   syncFromForm();
   refreshLearn();
   if (!learned.ok) {
-    view.setMessage(learned.errors[0] || 'Teach the movements first.');
+    view.setTryStatus(learned.errors[0] || 'Teach the movements first.', 'wait');
     return;
   }
   const issues = activityIssues(working);
   if (issues.length > 0) {
-    view.setMessage(issues[0]);
+    view.setTryStatus(issues[0], 'wait');
     return;
   }
-  const loopRunning = (mode === 'preview' || mode === 'try') && session.webcam;
+  if (opening) return;
+  const loopRunning = (mode === 'preview' || mode === 'try') && session.hasCamera();
   if (!loopRunning && mode) {
     mode = null;
     captureId = null;
@@ -749,7 +783,7 @@ view.stopTry.addEventListener('click', () => {
   if (mode !== 'try') return;
   trigger = null;
   audio.releaseAll();
-  if (showsCamera() && session.webcam) mode = 'preview';
+  if (showsCamera() && session.hasCamera()) mode = 'preview';
   else {
     mode = null;
     runId += 1;

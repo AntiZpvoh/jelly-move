@@ -1,6 +1,8 @@
 import { createActivity } from './activity.js';
+import { VECTOR_LENGTH } from './body-model.js';
 
-const STORAGE_KEY = 'jelly-move.activities.v1';
+const STORAGE_KEY = 'jelly-move.activities.v2';
+const LEGACY_KEY = 'jelly-move.activities.v1';
 
 export function memoryStorage() {
   const values = new Map();
@@ -18,14 +20,42 @@ function clone(value) {
   return structuredClone(value);
 }
 
+function usableSamples(samples) {
+  if (!Array.isArray(samples)) return [];
+  return samples.filter((sample) => Array.isArray(sample?.vector) && sample.vector.length === VECTOR_LENGTH);
+}
+
 export function createActivityStore(storage, { now = () => new Date().toISOString(), key = STORAGE_KEY } = {}) {
+  function migrate() {
+    if (key !== STORAGE_KEY || storage.getItem(key)) return;
+    const raw = storage.getItem(LEGACY_KEY);
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.activities)) return;
+      const activities = parsed.activities.map((activity) => ({
+        ...activity,
+        samples: usableSamples(activity.samples),
+      }));
+      storage.setItem(key, JSON.stringify({ activities }));
+    } catch {
+      // A damaged older list is left unread.
+    }
+  }
+
   function read() {
+    migrate();
     const raw = storage.getItem(key);
     if (!raw) return { activities: [] };
     try {
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.activities)) return { activities: [] };
-      return parsed;
+      return {
+        activities: parsed.activities.map((activity) => ({
+          ...activity,
+          samples: usableSamples(activity.samples),
+        })),
+      };
     } catch {
       return { activities: [] };
     }

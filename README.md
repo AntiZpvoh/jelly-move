@@ -26,6 +26,6 @@ If two movements look too alike, the page asks you to make them more different a
 
 ## For developers
 
-The page uses the pose model in `public/models/mvp1/right-left/` only to see the body. It does not use that model’s original class names. What the therapist captures are body positions, and the browser learns the movements from those positions. The first time the camera opens, the base body-tracking files download.
+The page finds the body with MediaPipe Pose Landmarker Full. The model and its runtime are stored in `public/models/pose/` and `public/vendor/mediapipe/wasm/`, so opening the camera does not download them. What the therapist captures are body positions, and the browser learns the movements from those positions. Older saved activities keep their names and notes; their captured poses need to be recorded again.
 
 `npm test` checks that movements can be told apart, that an activity can be saved, and that the original trigger and sound rules still hold.

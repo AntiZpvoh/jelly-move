@@ -1,7 +1,7 @@
 export const MVP1_CLASSES = ['Neutral', 'RightArmUp', 'LeftArmUp'];
 export const NEUTRAL_CLASS = 'Neutral';
-export const MODEL_PATH = '/models/mvp1/right-left/';
-export const PREVIEW_SIZE = 400;
+export const POSE_TASK_PATH = '/models/pose/pose_landmarker_full.task';
+export const POSE_WASM_PATH = '/vendor/mediapipe/wasm';
 
 export const UPPER_BODY_PARTS = [
   'nose',
@@ -16,7 +16,6 @@ export const UPPER_BODY_PARTS = [
 export const previewOptions = {
   parts: UPPER_BODY_PARTS,
   keypointScore: 0.5,
-  // Nose plus both shoulders is enough. A raised hand often leaves the square crop and drops the wrist.
   minReliableParts: 3,
   neutralClass: NEUTRAL_CLASS,
   neutralConfidence: 0.8,
