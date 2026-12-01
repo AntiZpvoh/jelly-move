@@ -1,8 +1,8 @@
 import { createActivity } from './activity.js';
 import { VECTOR_LENGTH } from './body-model.js';
 
-const STORAGE_KEY = 'jelly-move.activities.v2';
-const LEGACY_KEY = 'jelly-move.activities.v1';
+export const STORAGE_KEY = 'jelly-move.activities.v2';
+export const LEGACY_KEY = 'jelly-move.activities.v1';
 
 export function memoryStorage() {
   const values = new Map();
@@ -12,6 +12,9 @@ export function memoryStorage() {
     },
     setItem(key, value) {
       values.set(key, String(value));
+    },
+    removeItem(key) {
+      values.delete(key);
     },
   };
 }

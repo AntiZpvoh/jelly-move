@@ -540,6 +540,28 @@ canvas {
   color: var(--color-muted-gray);
 }
 
+.device-copy {
+  margin: 8px 0 16px;
+  padding: 16px 20px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.device-copy .hint { margin-bottom: 12px; }
+
+#copy-dialog {
+  width: min(32rem, calc(100vw - 32px));
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-cream);
+  color: var(--color-charcoal);
+  padding: 24px;
+}
+
+#copy-dialog::backdrop { background: rgba(28, 28, 28, 0.35); }
+
+#copy-dialog p { margin: 0 0 16px; }
+
 .activity-card {
   display: flex;
   justify-content: space-between;

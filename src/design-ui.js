@@ -42,6 +42,9 @@ export function createPrepareView(document) {
   const teachList = document.querySelector('#teach-list');
   const soundList = document.querySelector('#sound-list');
   const libraryMessage = document.querySelector('#library-message');
+  const copyDialog = document.querySelector('#copy-dialog');
+  const copyDialogText = document.querySelector('#copy-dialog-text');
+  const confirmCopy = document.querySelector('#confirm-copy');
   const editorMessage = document.querySelector('#editor-message');
   const learnStatus = document.querySelector('#learn-status');
   const seenStatus = document.querySelector('#seen-status');
@@ -70,7 +73,18 @@ export function createPrepareView(document) {
     canvas.height = height;
   }
 
+  function closeCopyDialog() {
+    if (copyDialog?.open) copyDialog.close();
+  }
+
+  function showCopyDialog(text, canConfirm) {
+    copyDialogText.textContent = text;
+    confirmCopy.disabled = !canConfirm;
+    if (!copyDialog.open) copyDialog.showModal();
+  }
+
   function showLibrary() {
+    closeCopyDialog();
     setPreviewShape(false);
     document.querySelector('.page').classList.remove('is-playing');
     libraryView.hidden = false;
@@ -108,6 +122,7 @@ export function createPrepareView(document) {
   }
 
   function showEditor(index = 0) {
+    closeCopyDialog();
     document.querySelector('.page').classList.remove('is-playing');
     libraryView.hidden = true;
     editorView.hidden = false;
@@ -118,6 +133,7 @@ export function createPrepareView(document) {
   }
 
   function showPlay(activity) {
+    closeCopyDialog();
     setPreviewShape(true);
     document.querySelector('.page').classList.add('is-playing');
     libraryView.hidden = true;
@@ -452,6 +468,13 @@ export function createPrepareView(document) {
     volume,
     strictness,
     newActivity: document.querySelector('#new-activity'),
+    saveCopy: document.querySelector('#save-copy'),
+    bringCopy: document.querySelector('#bring-copy'),
+    copyFile: document.querySelector('#copy-file'),
+    confirmCopy,
+    cancelCopy: document.querySelector('#cancel-copy'),
+    showCopyDialog,
+    closeCopyDialog,
     save: document.querySelector('#save'),
     addMovement: document.querySelector('#add-movement'),
     tryButton: document.querySelector('#try'),
@@ -552,6 +575,8 @@ const GLYPHS = {
   pause: '<path d="M5 3.4v9.2M11 3.4v9.2"/>',
   speaker: '<path d="M3.2 6.2h2.1L8.6 3.6v8.8L5.3 9.8H3.2z"/><path d="M10.6 6.1a2.8 2.8 0 0 1 0 3.8"/>',
   'speaker-off': '<path d="M3.2 6.2h2.1L8.6 3.6v8.8L5.3 9.8H3.2z"/><path d="M11 6.2 13.8 9.4M13.8 6.2 11 9.4"/>',
+  download: '<path d="M8 2.6v6.6M5.4 6.8 8 9.4l2.6-2.6M3.2 12.8h9.6"/>',
+  upload: '<path d="M8 10.2V3.6M5.4 6 8 3.4 10.6 6M3.2 12.8h9.6"/>',
 };
 
 function icon(name) {

@@ -1,0 +1,8 @@
+{
+  "name": "@jelly-move/audio-engine",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  }
+}

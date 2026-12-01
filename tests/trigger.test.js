@@ -180,7 +180,7 @@ test('a raised arm before neutral stays silent and says to lower the hand', () =
   assert.equal(held.seen, 'RightArmUp');
 });
 
-test('a brief dip of the same movement does not restart the hold', () => {
+test('a low-confidence frame of the same movement restarts the hold', () => {
   const trigger = machine();
   arm(trigger, 0);
   let time = neutralHoldMs + 40;
@@ -190,7 +190,9 @@ test('a brief dip of the same movement does not restart the hold', () => {
   assert.equal(dipped.emitted, null);
   assert.equal(dipped.state, 'ARMED');
   time += 80;
-  const played = step(trigger, time, 'RightArmUp', 0.9);
+  const tooSoon = step(trigger, time, 'RightArmUp', 0.9);
+  assert.equal(tooSoon.emitted, null);
+  const played = step(trigger, time + activationHoldMs, 'RightArmUp', 0.9);
   assert.equal(played.emitted.className, 'RightArmUp');
 });
 

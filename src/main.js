@@ -10,7 +10,17 @@ import {
   setOctave,
 } from './activity.js';
 import { createActivityStore } from './activity-store.js';
+import {
+  backupFileName,
+  backupPreview,
+  backupResultMessage,
+  createDeviceBackup,
+  describeDeviceBackup,
+  MAX_BACKUP_CHARS,
+  restoreDeviceBackup,
+} from './device-backup.js';
 import { createAudioEngine } from './audio.js';
+import { playbackDecision } from '@jelly-move/activity-runtime';
 import {
   ACCEPTANCE,
   MIN_SAMPLES,
@@ -227,9 +237,10 @@ function tryFrame(vector, now, idle) {
       duration: musicConfig.durationSeconds,
       velocity: musicConfig.velocity,
     });
+    const decision = playbackDecision(played);
     view.setTryStatus(
-      played.played ? `“${name}” played ${notes.join(' ')}` : `I recognized “${name}”, but nothing played.`,
-      played.played ? 'ready' : 'wait',
+      decision.count ? `“${name}” played ${notes.join(' ')}` : decision.cue,
+      decision.tone,
     );
     return;
   }
@@ -271,11 +282,14 @@ function playFrame(vector, now, idle) {
       duration: musicConfig.durationSeconds,
       velocity: musicConfig.velocity,
     });
-    const times = (sessionCounts.get(outcome.emitted.className) ?? 0) + 1;
-    sessionCounts.set(outcome.emitted.className, times);
-    if (played.played) view.setPlayNote(notes.join(' '));
-    view.setWave(played.played);
-    view.setPlayCue(played.played ? 'Great! Music played.' : 'Muted.', played.played ? 'ready' : 'wait');
+    const decision = playbackDecision(played);
+    if (decision.count) {
+      const times = (sessionCounts.get(outcome.emitted.className) ?? 0) + 1;
+      sessionCounts.set(outcome.emitted.className, times);
+      view.setPlayNote(notes.join(' '));
+    }
+    view.setWave(decision.count);
+    view.setPlayCue(decision.cue, decision.tone);
     view.setPlayDetail('Return to your resting position');
     return;
   }
@@ -843,6 +857,79 @@ view.playStrictness.addEventListener('change', () => {
   } catch (error) {
     view.setPlayDetail(error instanceof Error ? error.message : 'This could not be saved.');
   }
+});
+
+let pendingCopy = null;
+
+function downloadBackup(backup) {
+  const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = backupFileName(backup.exportedAt);
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+view.saveCopy.addEventListener('click', () => {
+  const backup = createDeviceBackup(window.localStorage);
+  downloadBackup(backup);
+  view.setLibraryMessage('A copy was saved. Keep that file private. It can include poses recorded on this device.');
+});
+
+view.bringCopy.addEventListener('click', () => {
+  view.copyFile.click();
+});
+
+view.copyFile.addEventListener('change', async () => {
+  const [file] = view.copyFile.files ?? [];
+  view.copyFile.value = '';
+  if (!file) return;
+  if (file.size > MAX_BACKUP_CHARS) {
+    view.setLibraryMessage('This copy is too large to bring back.');
+    return;
+  }
+  let text;
+  try {
+    text = await file.text();
+  } catch {
+    view.setLibraryMessage('This file could not be read.');
+    return;
+  }
+  let description;
+  try {
+    description = describeDeviceBackup(text);
+  } catch (error) {
+    view.setLibraryMessage(error instanceof Error ? error.message : 'This file is not a Jelly Move copy.');
+    return;
+  }
+  pendingCopy = text;
+  view.showCopyDialog(backupPreview(description), description.names.length > 0);
+});
+
+view.confirmCopy.addEventListener('click', () => {
+  const text = pendingCopy;
+  pendingCopy = null;
+  view.closeCopyDialog();
+  if (!text) return;
+  try {
+    const result = restoreDeviceBackup(window.localStorage, text);
+    showLibrary(backupResultMessage(result));
+  } catch (error) {
+    showLibrary(error instanceof Error ? error.message : 'This file is not a Jelly Move copy.');
+  }
+});
+
+view.cancelCopy.addEventListener('click', () => {
+  pendingCopy = null;
+  view.closeCopyDialog();
+});
+
+document.querySelector('#copy-dialog').addEventListener('close', () => {
+  pendingCopy = null;
+  if (!document.querySelector('#library-view').hidden) view.bringCopy.focus();
 });
 
 view.activityList.addEventListener('click', (event) => {

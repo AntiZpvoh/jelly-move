@@ -27,6 +27,14 @@
 
       <section id="library-view">
         <ul id="activity-list" class="activity-list"></ul>
+        <div class="device-copy">
+          <p class="hint">Save a copy of the activities on this device. The file can include poses you recorded. Keep it private. It is not uploaded.</p>
+          <div class="stage-actions">
+            <button id="save-copy" class="secondary" type="button" data-icon="download">Save a copy</button>
+            <button id="bring-copy" class="secondary" type="button" data-icon="upload">Bring a copy back</button>
+            <input id="copy-file" type="file" accept="application/json,.json" hidden />
+          </div>
+        </div>
         <p id="library-message" class="message" role="status"></p>
       </section>
 
@@ -151,9 +159,17 @@
       </section>
 
       <p class="footer">
-        Saved only in this browser. The camera picture is not stored or uploaded. The first time the camera opens, body tracking may take a moment.
+        Saved only in this browser. Save a copy if you want a file of your own. The camera picture is not stored or uploaded. The first time the camera opens, body tracking may take a moment.
       </p>
     </div>
+
+    <dialog id="copy-dialog" aria-labelledby="copy-dialog-text">
+      <p id="copy-dialog-text"></p>
+      <div class="stage-actions">
+        <button id="confirm-copy" type="button" data-icon="check">Bring them back</button>
+        <button id="cancel-copy" class="secondary" type="button">Cancel</button>
+      </div>
+    </dialog>
 
     <script type="module" src="/src/main.js"></script>
   </body>
