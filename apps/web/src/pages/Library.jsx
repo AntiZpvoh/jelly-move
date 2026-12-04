@@ -98,11 +98,6 @@ export function Library() {
   }
 
   async function removeDraft(draft, localId) {
-    const key = `draft:${draft.activityId}`;
-    if (pendingDelete !== key) {
-      setPendingDelete(key);
-      return;
-    }
     setPendingDelete(null);
     const result = await account.deleteDraft(draft.activityId);
     if (result.ok && localId) {
