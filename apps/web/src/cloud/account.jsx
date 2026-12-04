@@ -19,7 +19,8 @@ function toUser(session) {
   return {
     id: user.id,
     email: user.email ?? '',
-    displayName: accountDisplayName(user.user_metadata),
+    metadata: user.user_metadata ?? {},
+    displayName: '',
   };
 }
 
@@ -34,13 +35,35 @@ export function AccountProvider({ children }) {
     if (!config.ok) return undefined;
     const supabase = getSupabase();
     let ignore = false;
+    function show(session) {
+      const next = toUser(session);
+      setUser(next);
+      if (!next) return;
+      supabase
+        .from('profiles')
+        .select('display_name')
+        .eq('id', next.id)
+        .maybeSingle()
+        .then(({ data, error }) => {
+          if (ignore) return;
+          const profileName = error ? '' : data?.display_name;
+          setUser((current) => {
+            if (!current || current.id !== next.id) return current;
+            return {
+              ...current,
+              displayName: accountDisplayName(current.metadata, profileName),
+            };
+          });
+        });
+    }
     supabase.auth.getSession().then(({ data }) => {
       if (ignore) return;
-      setUser(toUser(data.session));
+      show(data.session);
       setReady(true);
     });
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(toUser(session));
+      if (ignore) return;
+      show(session);
       setReady(true);
     });
     return () => {
@@ -49,8 +72,9 @@ export function AccountProvider({ children }) {
     };
   }, [config.ok]);
 
+  const userId = user?.id;
   useEffect(() => {
-    if (!user) {
+    if (!userId) {
       setDrafts([]);
       return undefined;
     }
@@ -65,7 +89,7 @@ export function AccountProvider({ children }) {
     return () => {
       ignore = true;
     };
-  }, [api, user]);
+  }, [api, userId]);
 
   async function refreshDrafts() {
     if (!user) {

@@ -361,9 +361,9 @@ test('deleting an account removes device drafts and leaves a play copy', () => {
   assert.deepEqual(deviceDraftIds(drafts.list(), usedLocalIds(storage)), [draft.id]);
 });
 
-test('a Google account shows the name from the provider', () => {
-  assert.equal(accountDisplayName({ full_name: 'Ada Google' }), 'Ada Google');
-  assert.equal(accountDisplayName({ name: 'Ada Name' }), 'Ada Name');
-  assert.equal(accountDisplayName({ display_name: 'Ada', full_name: 'Other' }), 'Ada');
+test('the header name prefers the profile, then the provider name', () => {
+  assert.equal(accountDisplayName({ full_name: 'Ada Google' }, 'Ada Profile'), 'Ada Profile');
+  assert.equal(accountDisplayName({ full_name: 'Ada Google', name: 'Ada Name' }, '  '), 'Ada Google');
+  assert.equal(accountDisplayName({ name: 'Ada Name', display_name: 'Metadata' }), 'Ada Name');
   assert.equal(accountDisplayName({}), 'Member');
 });
