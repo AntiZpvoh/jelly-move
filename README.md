@@ -21,7 +21,7 @@ The account button opens sign-in over the current page. `/auth` opens that same 
 1. Create an activity and give it a name.
 2. Name the movements in words the participant understands. Rest is the pose they return to.
 3. Press Capture and hold the pose for about two seconds. Capture every movement, including rest.
-4. For every movement except rest, pick one to three notes. Listen first if you want.
+4. For every movement except rest, choose a note, chord, strum, or arpeggio. Listen first if you want.
 5. Press Try. Return to rest, then do a movement. A different movement can play next. The same one plays again after rest.
 
 Activities stay in this browser. The camera picture is not stored or uploaded.

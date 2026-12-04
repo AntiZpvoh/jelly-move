@@ -1,4 +1,5 @@
 import { parseTemplate, splitLegacyActivity } from '@jelly-move/activity-core';
+import { soundFromOutput } from '../../../../src/audio.js';
 import { usableCover } from '../../../../src/activity.js';
 import { buildModel, portableModel } from '../../../../src/body-model.js';
 
@@ -246,11 +247,15 @@ export function localActivityFromTemplate(template, id) {
   return {
     id,
     name: typeof template.title === 'string' ? template.title : '',
-    movements: template.movements.map((movement) => ({
-      id: movement.id,
-      name: movement.id === 'rest' ? 'Rest' : (movement.name ?? ''),
-      notes: Array.isArray(movement.output?.notes) ? movement.output.notes.slice(0, 3) : [],
-    })),
+    movements: template.movements.map((movement) => {
+      const sound = soundFromOutput(movement.output);
+      return {
+        id: movement.id,
+        name: movement.id === 'rest' ? 'Rest' : (movement.name ?? ''),
+        notes: Array.isArray(movement.output?.notes) ? movement.output.notes.slice(0, 6) : [],
+        ...(sound ? { sound } : {}),
+      };
+    }),
     samples: [],
     cover: usableCover(template.cover),
     model: template.recognition?.model ?? null,

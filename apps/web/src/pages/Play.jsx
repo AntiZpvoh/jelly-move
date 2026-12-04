@@ -11,6 +11,7 @@ import {
   featuresFromPose,
   usableModel,
 } from '../../../../src/body-model.js';
+import { playbackOptions } from '../../../../src/audio.js';
 import { musicConfig, triggerConfig } from '../../../../src/config.js';
 import { paintPreview, PoseSession } from '../../../../src/pose.js';
 import { createTrigger } from '../../../../src/trigger.js';
@@ -203,10 +204,9 @@ export function Play() {
           const notes = movement?.notes ?? [];
           let decision = null;
           if (outcome.emitted) {
-            const played = audio.current()?.play(notes, {
-              duration: musicConfig.durationSeconds,
-              velocity: musicConfig.velocity,
-            }) ?? { played: false, reason: 'unready' };
+            const planned = playbackOptions(movement);
+            const played = audio.current()?.play(planned.notes, planned.options)
+              ?? { played: false, reason: 'unready' };
             decision = playbackDecision(played);
             if (decision.count) {
               const id = outcome.emitted.className;
@@ -231,7 +231,11 @@ export function Play() {
         if (stopped || !engine) return;
         await engine.unlock();
         engine.setVolume(activity.volumeDb ?? musicConfig.volumeDb);
+        const recordings = Promise.all(activity.movements.map((movement) => (
+          engine.prepare(playbackOptions(movement).options.instrumentId)
+        ))).catch(() => {});
         const result = await owner.open();
+        await recordings;
         if (stopped || !result.ok) return;
         if (!triggerRef.current) triggerRef.current = triggerFor(activityRef.current);
         startLoop(result.token);

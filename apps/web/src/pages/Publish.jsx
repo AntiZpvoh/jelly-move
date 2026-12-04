@@ -5,6 +5,7 @@ import { createActivityStore } from '../../../../src/activity-store.js';
 import { useAccount } from '../cloud/account.jsx';
 import { useAuthDialog } from '../cloud/auth-dialog.jsx';
 import { Icon, IconButton } from '../components/Icon.jsx';
+import { PublishSignIn } from '../components/PublishSignIn.jsx';
 import { Screen } from '../components/Screen.jsx';
 import { PATH } from '../paths.js';
 
@@ -69,7 +70,11 @@ export function Publish() {
         <p className="hint">Cloud saving is not set up on this copy. Activities on this device still work.</p>
       ) : null}
       {account.configured && !account.user ? (
-        <IconButton onClick={openAuth}>Sign in</IconButton>
+        <PublishSignIn
+          open
+          onClose={() => navigate(PATH.library)}
+          onSignIn={openAuth}
+        />
       ) : null}
       {account.user && !shareable ? (
         <>

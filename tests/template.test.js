@@ -78,7 +78,7 @@ test('a template rejects private fields, bad notes, duplicates, and oversized te
   assert.match(parseTemplate(withVector).errors[0], /cannot be shared/);
 
   const badNote = structuredClone(template);
-  badNote.movements[1].output.notes = ['B4'];
+  badNote.movements[1].output.notes = ['H4'];
   assert.match(parseTemplate(badNote).errors[0], /could not be read/);
 
   const namedTwice = structuredClone(template);

@@ -5,12 +5,8 @@ import {
   addMovement,
   displayName,
   usableCover,
-  movementNotes,
-  octaveOf,
-  pitchOf,
   removeMovement,
   renameMovement,
-  setOctave,
 } from '../../../../src/activity.js';
 import { createActivityStore } from '../../../../src/activity-store.js';
 import { playbackDecision } from '@jelly-move/activity-runtime';
@@ -23,12 +19,15 @@ import {
   featuresFromPose,
   usableModel,
 } from '../../../../src/body-model.js';
-import { musicConfig, triggerConfig } from '../../../../src/config.js';
+import { playbackOptions } from '../../../../src/audio.js';
+import { triggerConfig } from '../../../../src/config.js';
 import { paintPreview, PoseSession } from '../../../../src/pose.js';
 import { createTrigger } from '../../../../src/trigger.js';
 import { createAudioSlot } from '../audio-slot.js';
 import { prepareCoverFile } from '../cover.js';
 import { IconButton } from '../components/Icon.jsx';
+import { MovementSound } from '../components/MovementSound.jsx';
+import { WakeSlider } from '../components/WakeSlider.jsx';
 import { Screen } from '../components/Screen.jsx';
 import { createFrameLoop } from '../frame-loop.js';
 import {
@@ -42,9 +41,6 @@ import { createLensOwner, lensError } from '../lens-owner.js';
 import { PENDING_STUDIO_KEY } from './NewStudio.jsx';
 import { PATH } from '../paths.js';
 import { STEP_COPY, STEP_IDS, forwardBlock } from '../studio-nav.js';
-
-const PITCHES = ['C', 'D', 'E', 'G', 'A'];
-const OCTAVES = [[3, 'Low'], [4, 'Middle'], [5, 'High']];
 
 function deviceStore() {
   return createActivityStore(window.localStorage);
@@ -358,10 +354,9 @@ export function Studio() {
     const notes = movement?.notes ?? [];
     let decision = null;
     if (outcome.emitted) {
-      const played = audioRef.current?.current()?.play(notes, {
-        duration: musicConfig.durationSeconds,
-        velocity: musicConfig.velocity,
-      }) ?? { played: false, reason: 'unready' };
+      const planned = playbackOptions(movement);
+      const played = audioRef.current?.current()?.play(planned.notes, planned.options)
+        ?? { played: false, reason: 'unready' };
       decision = playbackDecision(played);
     }
     const view = tryView({
@@ -471,12 +466,12 @@ export function Studio() {
       return;
     }
     try {
+      audio.stopAll();
       await audio.unlock();
       audio.setVolume(activityRef.current.volumeDb);
-      const outcome = audio.play(movement.notes, {
-        duration: musicConfig.durationSeconds,
-        velocity: musicConfig.velocity,
-      });
+      const planned = playbackOptions(movement);
+      await audio.prepare(planned.options.instrumentId);
+      const outcome = audio.play(planned.notes, planned.options);
       if (!outcome.played) setMessage('Nothing played. Press Listen again.');
     } catch {
       setMessage('Sound is not ready. Press Listen again.');
@@ -503,6 +498,9 @@ export function Studio() {
       if (!audio) throw new Error('Sound is not ready. Press Try again.');
       await audio.unlock();
       audio.setVolume(activityRef.current.volumeDb);
+      await Promise.all(activityRef.current.movements.map((movement) => (
+        audio.prepare(playbackOptions(movement).options.instrumentId)
+      )));
       const owner = ownerRef.current;
       if (!owner) return;
       if (!loopOn.current || !owner.isCurrent(loopToken.current)) {
@@ -708,74 +706,42 @@ export function Studio() {
             <ul id="sound-list" className="sound-list">
               {activity.movements.map((movement) => (
                 <li className="sound-row" key={movement.id}>
-                  <div className="sound-label">
-                    <strong>{movement.id === REST_ID ? 'Rest' : (movement.name.trim() || 'Unnamed movement')}</strong>
-                    {movement.id === REST_ID ? <span className="hint">Silent</span> : null}
-                  </div>
-                  {movement.id === REST_ID ? null : (
-                    <>
-                      <div className="note-keys">
-                        {PITCHES.map((pitch) => (
-                          <button
-                            key={pitch}
-                            type="button"
-                            className="note-key"
-                            aria-pressed={movement.notes.some((note) => pitchOf(note) === pitch)}
-                            onClick={() => commit({
-                              ...activity,
-                              movements: activity.movements.map((item) => (
-                                item.id === movement.id
-                                  ? { ...item, notes: movementNotes(item.notes, pitch, octaveOf(item.notes)) }
-                                  : item
-                              )),
-                            })}
-                          >
-                            {pitch}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="octave-keys">
-                        {OCTAVES.map(([value, label]) => (
-                          <button
-                            key={value}
-                            type="button"
-                            className="secondary"
-                            aria-pressed={octaveOf(movement.notes) === value}
-                            onClick={() => commit({
-                              ...activity,
-                              movements: activity.movements.map((item) => (
-                                item.id === movement.id
-                                  ? { ...item, notes: setOctave(item.notes, value) }
-                                  : item
-                              )),
-                            })}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                      <IconButton icon="play" className="secondary" onClick={() => listen(movement)}>Listen</IconButton>
-                    </>
+                  {movement.id === REST_ID ? (
+                    <div className="sound-head">
+                      <strong>Rest</strong>
+                      <span className="hint">Silent</span>
+                    </div>
+                  ) : (
+                    <MovementSound
+                      name={movement.name.trim() || 'Unnamed movement'}
+                      movement={movement}
+                      onListen={() => listen(movement)}
+                      onChange={(next) => commit({
+                        ...activity,
+                        movements: activity.movements.map((item) => (item.id === movement.id ? next : item)),
+                      })}
+                    />
                   )}
                 </li>
               ))}
             </ul>
-            <label htmlFor="volume">Volume
-              <input
-                id="volume"
-                type="range"
-                min="-36"
-                max="-8"
-                step="1"
-                value={activity.volumeDb ?? -18}
-                onChange={(event) => {
-                  const volumeDb = Number(event.target.value);
-                  commit({ ...activity, volumeDb });
-                  audioRef.current?.current()?.setVolume(volumeDb);
-                }}
-              />
-              <span className="hint">Quieter on the left, louder on the right.</span>
-            </label>
+            <div className="sound-field volume-field">
+              <span className="sound-field-label">Volume</span>
+              <span className="sound-field-control">
+                <WakeSlider
+                  label="Volume"
+                  min={-36}
+                  max={-8}
+                  step={1}
+                  value={activity.volumeDb ?? -18}
+                  readout={`${activity.volumeDb ?? -18} dB`}
+                  onChange={(volumeDb) => {
+                    commit({ ...activity, volumeDb });
+                    audioRef.current?.current()?.setVolume(volumeDb);
+                  }}
+                />
+              </span>
+            </div>
           </section>
         ) : null}
         {step === 'try' ? (

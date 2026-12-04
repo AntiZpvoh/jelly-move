@@ -40,11 +40,14 @@ const plain = (max) => z.string().max(max).refine(
 );
 
 const outputSchema = z.object({
-  instrument: z.literal('soft-synth'),
-  style: z.literal('block'),
-  notes: z.array(z.string().regex(/^[CDEGA][3-5]$/)).min(1).max(3),
+  instrument: z.enum(['soft-synth', 'guitar-pluck', 'guitar-acoustic', 'guitar-nylon']),
+  style: z.enum(['block', 'single-note', 'block-chord', 'strum', 'arpeggio']),
+  notes: z.array(z.string().regex(/^[A-G](#)?[2-5]$/)).min(1).max(6),
   durationSeconds: z.number().finite().min(0.1).max(3),
   velocity: z.number().finite().min(0.05).max(0.8),
+  direction: z.enum(['forward', 'reverse']).optional(),
+  intervalMs: z.number().finite().min(10).max(350).optional(),
+  chord: z.enum(['C', 'G', 'Am', 'Em', 'D', 'A', 'E']).optional(),
 }).strict();
 
 const COVER = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;

@@ -6,8 +6,6 @@ import {
   movementSignature,
 } from './schema.js';
 
-const PITCHES = new Set(['C', 'D', 'E', 'G', 'A']);
-
 export function splitLegacyActivity(activity, {
   trackerAssetVersion = DEFAULT_TRACKER_ASSET,
   id = crypto.randomUUID(),
@@ -76,23 +74,38 @@ function toMovement(movement) {
     instruction: id === REST_MOVEMENT_ID
       ? 'Return to a comfortable resting pose.'
       : (name.trim() || 'Move within a comfortable range.'),
-    output: id === REST_MOVEMENT_ID || notes.length === 0 ? null : {
-      instrument: 'soft-synth',
-      style: 'block',
-      notes,
-      durationSeconds: 0.35,
-      velocity: 0.55,
-    },
+    output: id === REST_MOVEMENT_ID || notes.length === 0 ? null : movementOutput(movement, notes),
   };
 }
 
 function playableNotes(notes) {
   if (!Array.isArray(notes)) return [];
-  return notes.filter((note) => (
-    typeof note === 'string'
-    && PITCHES.has(note.charAt(0))
-    && /^[CDEGA][3-5]$/.test(note)
-  )).slice(0, 3);
+  return notes.filter((note) => typeof note === 'string' && /^[A-G](#)?[2-5]$/.test(note)).slice(0, 6);
+}
+
+function movementOutput(movement, notes) {
+  const sound = movement?.sound;
+  const style = sound?.style === 'block' ? 'block-chord' : sound?.style;
+  const resolved = style || (notes.length > 1 ? 'arpeggio' : 'single-note');
+  const output = {
+    instrument: sound?.instrumentId === 'soft-synth'
+      ? 'soft-synth'
+      : (sound?.instrumentId === 'guitar-nylon' ? 'guitar-nylon' : 'guitar-acoustic'),
+    style: resolved,
+    notes,
+    durationSeconds: finiteIn(sound?.durationSeconds, 0.1, 3) ? sound.durationSeconds : 0.8,
+    velocity: finiteIn(sound?.velocity, 0.05, 0.8) ? sound.velocity : 0.55,
+  };
+  if (resolved === 'strum' || resolved === 'arpeggio') {
+    output.direction = sound?.direction === 'reverse' ? 'reverse' : 'forward';
+    output.intervalMs = finiteIn(sound?.intervalMs, 10, 350)
+      ? sound.intervalMs
+      : (resolved === 'strum' ? 30 : 150);
+  }
+  if (typeof sound?.chord === 'string' && ['C', 'G', 'Am', 'Em', 'D', 'A', 'E'].includes(sound.chord)) {
+    output.chord = sound.chord;
+  }
+  return output;
 }
 
 function cleanTitle(name) {

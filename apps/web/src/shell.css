@@ -583,6 +583,48 @@ dialog.auth-dialog::backdrop {
   background: rgba(28, 28, 28, 0.4);
 }
 
+dialog.notice-dialog {
+  position: relative;
+  width: min(420px, calc(100vw - 32px));
+  margin: auto;
+  padding: 28px 28px 24px;
+  border: 1px solid #e7e2d8;
+  border-radius: 20px;
+  background: #fffdf9;
+  color: var(--color-charcoal);
+}
+
+dialog.notice-dialog::backdrop {
+  background: rgba(28, 28, 28, 0.4);
+}
+
+dialog.notice-dialog h2 {
+  margin: 8px 36px 8px 0;
+  font-size: 22px;
+}
+
+dialog.notice-dialog p {
+  margin: 0 0 20px;
+  color: var(--color-muted-gray);
+  line-height: 1.45;
+}
+
+dialog.notice-dialog button.notice-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 1px solid #e4dfd6;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--color-charcoal);
+  box-shadow: none;
+}
+
 .auth-card {
   position: relative;
   width: 100%;

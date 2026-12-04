@@ -33,7 +33,7 @@ The interface is English. The product name is Jelly Move.
 - Rest is the pose they return to. It cannot be removed, and it stays silent.
 - Everyday words. Say what to do on this step, not what the software decided.
 - When the step is about the body, the camera is already on, on the left. Leaving that step turns it off. The picture is not stored or uploaded.
-- Each movement except rest gets one to three notes. The therapist can listen before they try.
+- Each movement except rest can play one note, a chord, a strum, or an arpeggio on an acoustic guitar, a nylon guitar, or the soft synth. The therapist can listen before they try.
 - A movement sounds once while it is held. A different movement can play without returning to rest. The same movement plays again after rest.
 - Play is for the participant. It shows the activity name, the camera, and a large cue. It does not show the setup steps. The session list disappears when they leave.
 - Activities stay in this browser.

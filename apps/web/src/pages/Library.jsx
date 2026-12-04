@@ -7,7 +7,9 @@ import { REST_ID } from '../../../../src/body-model.js';
 import { useAccount } from '../cloud/account.jsx';
 import { currentActivityName, forgetAccountLocalId, libraryEntries, localActivityFromTemplate, readAccountLocalIds } from '../cloud/drafts.js';
 import { usedLocalIds } from '../cloud/used.js';
+import { useAuthDialog } from '../cloud/auth-dialog.jsx';
 import { Icon, IconButton } from '../components/Icon.jsx';
+import { PublishSignIn } from '../components/PublishSignIn.jsx';
 import { Screen } from '../components/Screen.jsx';
 import { libraryDetail } from '../frame-status.js';
 import { PATH } from '../paths.js';
@@ -43,6 +45,8 @@ export function Library() {
   const navigate = useNavigate();
   const location = useLocation();
   const account = useAccount();
+  const { openAuth } = useAuthDialog();
+  const [publishPrompt, setPublishPrompt] = useState(false);
   const [activities, setActivities] = useState(() => store().list());
   const [usedIds, setUsedIds] = useState(() => usedLocalIds(window.localStorage));
   const [accountLocalIds, setAccountLocalIds] = useState(() => readAccountLocalIds(window.localStorage));
@@ -183,6 +187,10 @@ export function Library() {
   }
 
   function publishCard(card) {
+    if (account.ready && account.configured && !account.user) {
+      setPublishPrompt(true);
+      return;
+    }
     if (card.localId) {
       navigate(PATH.publish(card.localId));
       return;
@@ -209,6 +217,14 @@ export function Library() {
         <IconButton icon="plus" onClick={() => navigate(PATH.studioNew)}>New activity</IconButton>
       )}
     >
+      <PublishSignIn
+        open={publishPrompt}
+        onClose={() => setPublishPrompt(false)}
+        onSignIn={() => {
+          setPublishPrompt(false);
+          openAuth();
+        }}
+      />
       <label className="search-field">
         <Icon name="search" />
         <span className="visually-hidden">Search activities</span>

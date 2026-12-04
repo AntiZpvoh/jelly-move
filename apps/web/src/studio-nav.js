@@ -6,7 +6,7 @@ export const STEP_COPY = [
   ['Name this activity', 'Give it a short name you will recognize later.'],
   ['Choose the movements', 'Rest is the pose they return to after every movement. Name the others in words the participant understands.'],
   ['Show the camera', 'Press Capture, then hold the pose. About two seconds is enough. The picture is not saved.'],
-  ['Add a sound', 'Rest stays silent. For the others, pick one to three notes. You can listen first.'],
+  ['Add a sound', 'Rest stays silent. Choose a note, chord, strum, or arpeggio. You can listen first.'],
   ['Try it', 'Return to rest, then do a movement. A different movement can play next. The same one plays again after rest.'],
 ];
 

@@ -1,0 +1,19 @@
+Acoustic guitar samples
+Recordings: University of Iowa Electronic Music Studios, Musical Instrument Samples.
+The university makes these recordings available for any project, without restrictions.
+https://theremin.music.uiowa.edu/mis.html
+
+Edited samples used here: Nicholaus P. Brosowsky, tonejs-instruments, guitar-acoustic.
+The edited files are used under Creative Commons Attribution 3.0 Unported.
+https://github.com/nbrosowsky/tonejs-instruments
+https://creativecommons.org/licenses/by/3.0/
+
+Nylon guitar samples
+Recordings: quartertone, Freesound pack “ClassicalGuitar-multisampled” (a Yamaha Eterna classical guitar), Creative Commons Attribution.
+https://freesound.org/people/quartertone/packs/11573/
+
+Edited samples used here: Nicholaus P. Brosowsky, tonejs-instruments, guitar-nylon, Creative Commons Attribution 3.0 Unported.
+https://github.com/nbrosowsky/tonejs-instruments
+https://creativecommons.org/licenses/by/3.0/
+
+Jelly Move hosts these mp3 files and does not load them from GitHub at play time.

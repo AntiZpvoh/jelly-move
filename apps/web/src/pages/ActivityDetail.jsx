@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { canPlay, usableCover } from '../../../../src/activity.js';
 import { createActivityStore } from '../../../../src/activity-store.js';
 import { REST_ID } from '../../../../src/body-model.js';
+import { playbackOptions } from '../../../../src/audio.js';
 import { musicConfig } from '../../../../src/config.js';
 import { createAudioSlot } from '../audio-slot.js';
 import { useAccount } from '../cloud/account.jsx';
@@ -111,19 +112,30 @@ export function ActivityDetail() {
     };
   }, [account.user, activityId, api]);
 
-  async function listen(notes) {
+  async function listen(movement) {
     const audio = await audioRef.current?.load();
     if (!audio) {
       setMessage('Sound is not ready. Press Listen again.');
       return;
     }
     try {
+      audio.stopAll();
       await audio.unlock();
       audio.setVolume(detail?.payload?.audio?.volumeDb ?? musicConfig.volumeDb);
-      const outcome = audio.play(notes, {
-        duration: musicConfig.durationSeconds,
-        velocity: musicConfig.velocity,
+      const planned = playbackOptions({
+        notes: movement.output?.notes ?? [],
+        sound: {
+          instrumentId: movement.output?.instrument,
+          style: movement.output?.style,
+          chord: movement.output?.chord,
+          direction: movement.output?.direction,
+          intervalMs: movement.output?.intervalMs,
+          durationSeconds: movement.output?.durationSeconds,
+          velocity: movement.output?.velocity,
+        },
       });
+      await audio.prepare(planned.options.instrumentId);
+      const outcome = audio.play(planned.notes, planned.options);
       if (!outcome.played) setMessage('Nothing played. Press Listen again.');
     } catch {
       setMessage('Sound is not ready. Press Listen again.');
@@ -257,7 +269,7 @@ export function ActivityDetail() {
                         {movement.instruction ? <p>{movement.instruction}</p> : null}
                       </div>
                       {notes ? (
-                        <button type="button" className="shared-sound" onClick={() => listen(movement.output.notes)}>
+                        <button type="button" className="shared-sound" onClick={() => listen(movement)}>
                           {notes}
                         </button>
                       ) : null}
