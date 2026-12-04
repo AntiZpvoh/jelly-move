@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import banner from '../../../../statics/banner.png';
+import banner from '../../../../statics/banner.webp';
 import { useAccount } from '../cloud/account.jsx';
 import { useAuthDialog } from '../cloud/auth-dialog.jsx';
 import { Icon } from './Icon.jsx';
@@ -37,7 +37,7 @@ export function Screen({ title, lede, actions, children, showIntro = true }) {
   return (
     <>
       <header className="app-header">
-        <img className="brand-banner" src={banner} width="2172" height="724" alt="Jelly Move" />
+        <img className="brand-banner" src={banner} width="756" height="252" alt="Jelly Move" />
         <div className="account-slot">
           {name ? <p className="account-name">{name}</p> : null}
           <button type="button" className="account-button" aria-label="Account" onClick={openAuth}>

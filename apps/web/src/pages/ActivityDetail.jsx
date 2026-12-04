@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { canPlay, usableCover } from '../../../../src/activity.js';
+import { canPlay, coverSrc } from '../../../../src/activity.js';
 import { createActivityStore } from '../../../../src/activity-store.js';
 import { REST_ID } from '../../../../src/body-model.js';
 import { playbackOptions } from '../../../../src/audio.js';
@@ -9,6 +9,7 @@ import { createAudioSlot } from '../audio-slot.js';
 import { useAccount } from '../cloud/account.jsx';
 import { useAuthDialog } from '../cloud/auth-dialog.jsx';
 import { createDraftApi } from '../cloud/client.js';
+import { cloudConfig } from '../cloud/drafts.js';
 import { publishedPlayCopy } from '../cloud/drafts.js';
 import { readUsedActivity, readUsedMap, rememberUsedActivity } from '../cloud/used.js';
 import { Icon, IconButton } from '../components/Icon.jsx';
@@ -102,7 +103,7 @@ export function ActivityDetail() {
   useEffect(() => {
     if (!account.user || !activityId) return undefined;
     let ignore = false;
-    api.listBookmarks().then((rows) => {
+    api.listBookmarkIds().then((rows) => {
       if (!ignore) setSaved((rows ?? []).some((row) => row.activity_id === activityId));
     }).catch(() => {
       if (!ignore) setSaved(false);
@@ -110,7 +111,7 @@ export function ActivityDetail() {
     return () => {
       ignore = true;
     };
-  }, [account.user, activityId, api]);
+  }, [account.user?.id, activityId, api]);
 
   async function listen(movement) {
     const audio = await audioRef.current?.load();
@@ -197,7 +198,8 @@ export function ActivityDetail() {
   const goals = labels(payload?.suggestedGoals, GOAL_LABELS);
   const instructions = typeof payload?.instructions === 'string' ? payload.instructions.trim() : '';
   const description = typeof payload?.description === 'string' ? payload.description.trim() : '';
-  const cover = usableCover(payload?.cover);
+  const cloud = cloudConfig(import.meta.env);
+  const cover = coverSrc(detail?.coverPath, cloud.ok ? cloud.url : '');
 
   return (
     <dialog

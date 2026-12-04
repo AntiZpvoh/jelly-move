@@ -6,6 +6,7 @@ import {
   canPlay,
   createActivity,
   movementNotes,
+  coverSrc,
   usableCover,
   removeMovement,
   setOctave,
@@ -264,4 +265,15 @@ test('a cover picture stays on the device activity and a link or oversized pictu
   store.save({ ...store.list()[0], cover: 'https://example.com/cover.jpg' });
   assert.equal(store.list()[0].cover, '');
   assert.equal(usableCover(`${picture}${'a'.repeat(48000)}`), '');
+  const path = '11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.webp';
+  assert.equal(
+    coverSrc(path, 'https://project.supabase.co'),
+    `https://project.supabase.co/storage/v1/object/public/covers/${path}`,
+  );
+  assert.equal(coverSrc('https://example.com/cover.jpg', 'https://project.supabase.co'), '');
+  assert.equal(coverSrc(path, 'http://example.com'), '');
+  assert.equal(
+    coverSrc(path, 'http://127.0.0.1:54321'),
+    `http://127.0.0.1:54321/storage/v1/object/public/covers/${path}`,
+  );
 });

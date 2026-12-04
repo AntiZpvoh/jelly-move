@@ -283,17 +283,18 @@ test('publishing creates one immutable public version and a second person can fi
   ));
   assert.match(stale.message, /saved somewhere else/);
 
+  const coverPath = `${id}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp`;
   const published = await asUser(
     db,
     ADA,
-    `select public.publish_activity($1::uuid, 1, 'CC-BY-4.0', 'publish-ada-1') as result`,
-    [id],
+    `select public.publish_activity($1::uuid, 1, 'CC-BY-4.0', 'publish-ada-1', $2) as result`,
+    [id, coverPath],
   );
   const again = await asUser(
     db,
     ADA,
-    `select public.publish_activity($1::uuid, 1, 'CC-BY-4.0', 'publish-ada-1') as result`,
-    [id],
+    `select public.publish_activity($1::uuid, 1, 'CC-BY-4.0', 'publish-ada-1', $2) as result`,
+    [id, coverPath],
   );
   assert.equal(again.rows[0].result.versionId, published.rows[0].result.versionId);
   assert.equal(published.rows[0].result.versionNumber, 1);
@@ -322,6 +323,7 @@ test('publishing creates one immutable public version and a second person can fi
     [id],
   );
   assert.equal(stored.rows[0].payload.includes('samples'), false);
+  assert.equal(stored.rows[0].payload.includes('data:image'), false);
   assert.equal(stored.rows[0].payload.includes('vector'), false);
   assert.match(stored.rows[0].payload, /maxDistance/);
   assert.equal(stored.rows[0].payload.includes('"samples"'), false);
@@ -342,7 +344,7 @@ test('publishing creates one immutable public version and a second person can fi
 
   const listed = await asUser(db, BEA, `select title, cover from public.list_public_activities('reaching', 'upper-limb')`);
   assert.equal(listed.rows[0].title, 'Gentle reaching');
-  assert.equal(listed.rows[0].cover, 'data:image/jpeg;base64,aaaa');
+  assert.equal(listed.rows[0].cover, coverPath);
   await db.query('set role anon');
   let publicRows;
   try {
@@ -362,6 +364,8 @@ test('publishing creates one immutable public version and a second person can fi
   );
   assert.equal(detail.rows[0].detail.authorDisplay, 'Ada');
   assert.equal(detail.rows[0].detail.versionNumber, 1);
+  assert.equal(detail.rows[0].detail.coverPath, coverPath);
+  assert.equal(JSON.stringify(detail.rows[0].detail.payload).includes('data:image'), false);
 
   await asUser(db, BEA, 'select public.set_bookmark($1::uuid, true)', [id]);
   const privateMark = await fails(() => asUser(db, BEA, 'select public.set_bookmark($1::uuid, true)', [emptyId]));
@@ -370,7 +374,11 @@ test('publishing creates one immutable public version and a second person can fi
   assert.equal(adaMarks.rows.length, 0);
   const beaMarks = await asUser(db, BEA, 'select title, cover from public.list_my_bookmarks()');
   assert.equal(beaMarks.rows[0].title, 'Gentle reaching');
-  assert.equal(beaMarks.rows[0].cover, 'data:image/jpeg;base64,aaaa');
+  assert.equal(beaMarks.rows[0].cover, coverPath);
+  const beaIds = await asUser(db, BEA, 'select activity_id from public.list_my_bookmark_ids()');
+  assert.deepEqual(beaIds.rows.map((row) => row.activity_id), [id]);
+  const adaIds = await asUser(db, ADA, 'select activity_id from public.list_my_bookmark_ids()');
+  assert.equal(adaIds.rows.length, 0);
 
   const second = await asUser(
     db,
@@ -507,7 +515,7 @@ test('publishing again shares the edited draft, including a retrained model', as
   const listed = await asUser(db, BEA, `select title from public.list_public_activities('retrained', 'all')`);
   assert.equal(listed.rows[0].title, 'Retrained pose');
   const match = await db.query(
-    `select (v.payload = d.payload) as same,
+    `select (v.payload = d.payload - 'cover') as same,
             v.payload->'movements'->1->'output'->'notes'->>0 as note,
             (v.payload->'recognition'->'model'->>'maxDistance')::float as distance
      from public.activity_versions v
@@ -563,6 +571,68 @@ test('deleting an account removes that person’s drafts and published activitie
   assert.equal(marks.rows.length, 0);
   const bea = await db.query('select id from auth.users where id = $1', [BEA]);
   assert.equal(bea.rows.length, 1);
+});
+
+test('an older published cover can be stored once, and the list never returns the picture bytes', async () => {
+  const db = await database();
+  const created = await asUser(
+    db,
+    ADA,
+    `select public.create_draft($1::jsonb, 'create-ada-cover') as result`,
+    [JSON.stringify(shareable('Cover later'))],
+  );
+  const id = created.rows[0].result.activityId;
+  const published = await asUser(
+    db,
+    ADA,
+    `select public.publish_activity($1::uuid, 1, 'CC-BY-4.0', 'publish-cover-1') as result`,
+    [id],
+  );
+  const versionId = published.rows[0].result.versionId;
+  await db.exec('alter table public.activity_versions disable trigger activity_versions_immutable');
+  await db.query(
+    `update public.activity_versions set payload = payload || $2::jsonb, cover_path = null where id = $1`,
+    [versionId, JSON.stringify({ cover: 'data:image/jpeg;base64,aaaa' })],
+  );
+  await db.exec('alter table public.activity_versions enable trigger activity_versions_immutable');
+  const bare = await asUser(db, BEA, `select cover from public.list_public_activities('cover later', 'all')`);
+  assert.equal(bare.rows[0].cover, '');
+  const pending = await asUser(db, ADA, 'select activity_id, cover from public.list_covers_pending()');
+  assert.equal(pending.rows[0].activity_id, id);
+  assert.equal(pending.rows[0].cover, 'data:image/jpeg;base64,aaaa');
+  const hidden = await asUser(db, BEA, 'select activity_id from public.list_covers_pending()');
+  assert.equal(hidden.rows.length, 0);
+
+  const path = `${id}/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.webp`;
+  const stranger = await fails(() => asUser(
+    db,
+    BEA,
+    'select public.attach_activity_cover($1::uuid, $2)',
+    [versionId, path],
+  ));
+  assert.match(stranger.message, /could not be found/);
+  await asUser(db, ADA, 'select public.attach_activity_cover($1::uuid, $2)', [versionId, path]);
+  const listed = await asUser(db, BEA, `select cover from public.list_public_activities('cover later', 'all')`);
+  assert.equal(listed.rows[0].cover, path);
+  const stored = await db.query(
+    `select payload::text as payload from public.activity_versions where id = $1`,
+    [versionId],
+  );
+  assert.equal(stored.rows[0].payload.includes('data:image'), false);
+  const done = await asUser(db, ADA, 'select activity_id from public.list_covers_pending()');
+  assert.equal(done.rows.length, 0);
+  const replaced = await fails(() => asUser(
+    db,
+    ADA,
+    'select public.attach_activity_cover($1::uuid, $2)',
+    [versionId, `${id}/cccccccc-cccc-4ccc-8ccc-cccccccccccc.webp`],
+  ));
+  assert.match(replaced.message, /cannot change/);
+  const edited = await fails(() => db.query(
+    `update public.activity_versions set cover_path = $2 where id = $1`,
+    [versionId, `${id}/dddddddd-dddd-4ddd-8ddd-dddddddddddd.webp`],
+  ));
+  assert.match(edited.message, /cannot change/);
 });
 
 test('a Google account name is stored on the profile', async () => {

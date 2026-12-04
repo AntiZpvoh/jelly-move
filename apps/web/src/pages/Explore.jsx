@@ -3,7 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAccount } from '../cloud/account.jsx';
 import { createDraftApi } from '../cloud/client.js';
 import { cloudConfig } from '../cloud/drafts.js';
-import { usableCover } from '../../../../src/activity.js';
+import { coverSrc } from '../../../../src/activity.js';
 import { Icon } from '../components/Icon.jsx';
 import { Screen } from '../components/Screen.jsx';
 import { PATH } from '../paths.js';
@@ -41,7 +41,9 @@ export function Explore() {
   const [rows, setRows] = useState([]);
   const [status, setStatus] = useState('');
   const [marked, setMarked] = useState(() => new Set());
-  const configured = cloudConfig(import.meta.env).ok;
+  const cloud = cloudConfig(import.meta.env);
+  const configured = cloud.ok;
+  const picture = (value) => coverSrc(value, configured ? cloud.url : '');
   const api = useMemo(() => createDraftApi(), []);
 
   useEffect(() => {
@@ -76,7 +78,9 @@ export function Explore() {
     setStatus('Loading activities.');
     api.listBookmarks().then((listed) => {
       if (ignore) return;
-      setRows(listed ?? []);
+      const cards = listed ?? [];
+      setRows(cards);
+      setMarked(new Set(cards.map((row) => row.activity_id)));
       setStatus('');
     }).catch((error) => {
       if (ignore) return;
@@ -89,15 +93,16 @@ export function Explore() {
     return () => {
       ignore = true;
     };
-  }, [account.user, api, configured, filter]);
+  }, [account.user?.id, api, configured, filter]);
 
   useEffect(() => {
-    if (!account.user || !configured) {
-      setMarked(new Set());
+    const userId = account.user?.id;
+    if (!userId || !configured || filter === 'saved') {
+      if (!userId || !configured) setMarked(new Set());
       return undefined;
     }
     let ignore = false;
-    api.listBookmarks().then((listed) => {
+    api.listBookmarkIds().then((listed) => {
       if (!ignore) setMarked(new Set((listed ?? []).map((row) => row.activity_id)));
     }).catch(() => {
       if (!ignore) setMarked(new Set());
@@ -105,7 +110,7 @@ export function Explore() {
     return () => {
       ignore = true;
     };
-  }, [account.user, api, configured]);
+  }, [account.user?.id, api, configured, filter]);
 
   function setQuery(value) {
     const next = new URLSearchParams(params);
@@ -195,9 +200,9 @@ export function Explore() {
           {visible.map((row) => (
             <li className="discover-card" key={row.activity_id}>
               <Link className="cover-link" to={{ pathname: PATH.activity(row.activity_id), search: location.search }}>
-                {usableCover(row.cover) ? (
+                {picture(row.cover) ? (
                   <div className="cover cover-photo">
-                    <img src={usableCover(row.cover)} alt="" />
+                    <img src={picture(row.cover)} alt="" />
                   </div>
                 ) : (
                   <div className="cover cover-mint" aria-hidden="true">

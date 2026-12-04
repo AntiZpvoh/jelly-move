@@ -4,7 +4,7 @@ import * as Tone from 'tone';
 import { canPlay, usableCover } from '../../../../src/activity.js';
 import { createActivityStore } from '../../../../src/activity-store.js';
 import { REST_ID } from '../../../../src/body-model.js';
-import { useAccount } from '../cloud/account.jsx';
+import { useAccount, useDraftLibrary } from '../cloud/account.jsx';
 import { currentActivityName, forgetAccountLocalId, libraryEntries, localActivityFromTemplate, readAccountLocalIds } from '../cloud/drafts.js';
 import { usedLocalIds } from '../cloud/used.js';
 import { useAuthDialog } from '../cloud/auth-dialog.jsx';
@@ -96,6 +96,7 @@ export function Library() {
   const navigate = useNavigate();
   const location = useLocation();
   const account = useAccount();
+  useDraftLibrary();
   const { openAuth } = useAuthDialog();
   const [publishPrompt, setPublishPrompt] = useState(false);
   const [activities, setActivities] = useState(() => store().list());

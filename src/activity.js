@@ -4,10 +4,28 @@ import { REST_ID, buildModel, usableModel } from './body-model.js';
 const PITCHES = ['C', 'D', 'E', 'G', 'A'];
 export const MAX_COVER_CHARS = 48000;
 
+const COVER_OBJECT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:webp|png|jpe?g)$/i;
+
 export function usableCover(value) {
   if (typeof value !== 'string' || value.length === 0 || value.length > MAX_COVER_CHARS) return '';
   if (!/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)) return '';
   return value;
+}
+
+export function coverSrc(value, supabaseUrl) {
+  const inline = usableCover(value);
+  if (inline) return inline;
+  if (typeof value !== 'string' || !COVER_OBJECT.test(value)) return '';
+  let origin = '';
+  try {
+    const url = new URL(String(supabaseUrl ?? ''));
+    const local = url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
+    if (url.protocol !== 'https:' && !local) return '';
+    origin = url.origin;
+  } catch {
+    return '';
+  }
+  return `${origin}/storage/v1/object/public/covers/${value}`;
 }
 
 export function createActivity(overrides = {}) {

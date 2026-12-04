@@ -15,9 +15,9 @@ import { playbackOptions } from '../../../../src/audio.js';
 import { musicConfig, triggerConfig } from '../../../../src/config.js';
 import { paintPreview, PoseSession } from '../../../../src/pose.js';
 import { createTrigger } from '../../../../src/trigger.js';
-import banner from '../../../../statics/banner.png';
+import banner from '../../../../statics/banner.webp';
 import { createAudioSlot } from '../audio-slot.js';
-import { useAccount } from '../cloud/account.jsx';
+import { useAccount, useDraftLibrary } from '../cloud/account.jsx';
 import { ACCOUNT_PREFIX, currentActivityName } from '../cloud/drafts.js';
 import { readUsedActivity, readUsedMap, rememberUsedActivity } from '../cloud/used.js';
 import { Icon, IconButton } from '../components/Icon.jsx';
@@ -83,6 +83,7 @@ export function Play() {
   const location = useLocation();
   const navigate = useNavigate();
   const account = useAccount();
+  useDraftLibrary();
   const [activity, setActivity] = useState(null);
   const [fromUsed, setFromUsed] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -317,7 +318,7 @@ export function Play() {
       <article className="session-card">
         <header className="session-head">
           <div>
-            <img className="brand-banner" src={banner} width="2172" height="724" alt="Jelly Move" />
+            <img className="brand-banner" src={banner} width="756" height="252" alt="Jelly Move" />
             <p className="session-name">{title || displayName(activity)}</p>
           </div>
           <button

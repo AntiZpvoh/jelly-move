@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { createActivityStore } from '../../../../src/activity-store.js';
 import { accountDisplayName } from './account-name.js';
 import { accountStorageKey, clearAccountOnLogout, cloudConfig, deviceDraftIds, forgetAccountLocalId, importBody, interpretDraftError, publishBody, rememberAccountLocalIds, removeAccountLink, writeAccountLink } from './drafts.js';
@@ -6,6 +6,20 @@ import { createDraftApi, getSupabase } from './client.js';
 import { forgetUsed, usedLocalIds } from './used.js';
 
 const AccountContext = createContext(null);
+const profileNames = new Map();
+
+function loadProfileName(supabase, userId) {
+  if (!profileNames.has(userId)) {
+    profileNames.set(userId, supabase
+      .from('profiles')
+      .select('display_name')
+      .eq('id', userId)
+      .maybeSingle()
+      .then(({ data, error }) => (error ? '' : data?.display_name ?? ''))
+      .catch(() => ''));
+  }
+  return profileNames.get(userId);
+}
 
 function rememberAccountCopies(rows) {
   rememberAccountLocalIds(window.localStorage, (rows ?? []).flatMap((draft) => (
@@ -29,6 +43,7 @@ export function AccountProvider({ children }) {
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(!config.ok);
   const [drafts, setDrafts] = useState([]);
+  const [draftsRequested, setDraftsRequested] = useState(false);
   const api = useMemo(() => createDraftApi(), []);
 
   useEffect(() => {
@@ -37,24 +52,20 @@ export function AccountProvider({ children }) {
     let ignore = false;
     function show(session) {
       const next = toUser(session);
-      setUser(next);
+      setUser((current) => {
+        if (!next) return null;
+        if (current?.id === next.id) return current;
+        return next;
+      });
       if (!next) return;
-      supabase
-        .from('profiles')
-        .select('display_name')
-        .eq('id', next.id)
-        .maybeSingle()
-        .then(({ data, error }) => {
-          if (ignore) return;
-          const profileName = error ? '' : data?.display_name;
-          setUser((current) => {
-            if (!current || current.id !== next.id) return current;
-            return {
-              ...current,
-              displayName: accountDisplayName(current.metadata, profileName),
-            };
-          });
+      loadProfileName(supabase, next.id).then((profileName) => {
+        if (ignore) return;
+        const displayName = accountDisplayName(next.metadata, profileName);
+        setUser((current) => {
+          if (!current || current.id !== next.id || current.displayName === displayName) return current;
+          return { ...current, displayName };
         });
+      });
     }
     supabase.auth.getSession().then(({ data }) => {
       if (ignore) return;
@@ -73,23 +84,28 @@ export function AccountProvider({ children }) {
   }, [config.ok]);
 
   const userId = user?.id;
+  const retainDrafts = useCallback(() => {
+    setDraftsRequested(true);
+  }, []);
   useEffect(() => {
     if (!userId) {
       setDrafts([]);
       return undefined;
     }
+    if (!draftsRequested) return undefined;
     let ignore = false;
     api.listDrafts().then((rows) => {
       if (ignore) return;
       rememberAccountCopies(rows);
       setDrafts(rows);
+      api.storePendingCovers().catch(() => {});
     }).catch(() => {
       if (!ignore) setDrafts([]);
     });
     return () => {
       ignore = true;
     };
-  }, [api, userId]);
+  }, [api, draftsRequested, userId]);
 
   async function refreshDrafts() {
     if (!user) {
@@ -140,7 +156,13 @@ export function AccountProvider({ children }) {
       const saved = known
         ? await api.saveDraft(known.activityId, known.draftRevision, body.payload)
         : await api.importLegacy(activity.id, body.payload, crypto.randomUUID());
-      const published = await api.publishActivity(saved.activityId, saved.draftRevision, crypto.randomUUID());
+      const coverPath = await api.uploadCover(saved.activityId, activity.cover);
+      const published = await api.publishActivity(
+        saved.activityId,
+        saved.draftRevision,
+        crypto.randomUUID(),
+        coverPath,
+      );
       writeAccountLink(window.localStorage, user.id, {
         legacyId: activity.id,
         activityId: published.activityId,
@@ -241,6 +263,7 @@ export function AccountProvider({ children }) {
     user,
     drafts,
     refreshDrafts,
+    retainDrafts,
     signOut,
     deleteAccount,
     saveDeviceActivity,
@@ -260,4 +283,11 @@ export function useAccount() {
   const value = useContext(AccountContext);
   if (!value) throw new Error('Account is unavailable.');
   return value;
+}
+
+export function useDraftLibrary() {
+  const account = useAccount();
+  useEffect(() => {
+    account.retainDrafts();
+  }, [account.retainDrafts]);
 }

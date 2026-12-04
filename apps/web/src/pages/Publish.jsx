@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { canPlay, displayName } from '../../../../src/activity.js';
 import { createActivityStore } from '../../../../src/activity-store.js';
-import { useAccount } from '../cloud/account.jsx';
+import { useAccount, useDraftLibrary } from '../cloud/account.jsx';
 import { useAuthDialog } from '../cloud/auth-dialog.jsx';
 import { Icon, IconButton } from '../components/Icon.jsx';
 import { PublishSignIn } from '../components/PublishSignIn.jsx';
@@ -25,6 +25,7 @@ export function Publish() {
   const navigate = useNavigate();
   const { openAuth } = useAuthDialog();
   const account = useAccount();
+  useDraftLibrary();
   const activity = store().list().find((item) => item.id === localId) ?? null;
   const draft = account.drafts.find((item) => item.legacyId === localId || item.activityId === localId);
   const [description, setDescription] = useState('');

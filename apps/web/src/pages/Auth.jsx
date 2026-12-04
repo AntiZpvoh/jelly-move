@@ -5,7 +5,7 @@ import { useAccount } from '../cloud/account.jsx';
 import { useAuthDialog } from '../cloud/auth-dialog.jsx';
 import { Icon } from '../components/Icon.jsx';
 import { PATH } from '../paths.js';
-import jellyPanel from '../../../../statics/login-jellyfish.png';
+import jellyPanel from '../../../../statics/login-jellyfish.webp';
 
 export function Auth() {
   const navigate = useNavigate();
@@ -259,7 +259,7 @@ export function Auth() {
       </header>
       <div className="auth-split">
         <aside className="auth-art">
-          <img src={jellyPanel} alt="Jelly Move. Create and share movement-based musical experiences." />
+          {open ? <img src={jellyPanel} alt="Jelly Move. Create and share movement-based musical experiences." /> : null}
         </aside>
         <div className="auth-panel">
           {form}
