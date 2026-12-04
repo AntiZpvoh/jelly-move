@@ -1,0 +1,239 @@
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createActivityStore } from '../../../../src/activity-store.js';
+import { accountDisplayName } from './account-name.js';
+import { accountStorageKey, clearAccountOnLogout, cloudConfig, deviceDraftIds, forgetAccountLocalId, importBody, interpretDraftError, publishBody, rememberAccountLocalIds, removeAccountLink, writeAccountLink } from './drafts.js';
+import { createDraftApi, getSupabase } from './client.js';
+import { forgetUsed, usedLocalIds } from './used.js';
+
+const AccountContext = createContext(null);
+
+function rememberAccountCopies(rows) {
+  rememberAccountLocalIds(window.localStorage, (rows ?? []).flatMap((draft) => (
+    [draft.legacyId, draft.activityId].filter(Boolean)
+  )));
+}
+
+function toUser(session) {
+  const user = session?.user;
+  if (!user) return null;
+  return {
+    id: user.id,
+    email: user.email ?? '',
+    displayName: accountDisplayName(user.user_metadata),
+  };
+}
+
+export function AccountProvider({ children }) {
+  const config = cloudConfig(import.meta.env);
+  const [user, setUser] = useState(null);
+  const [ready, setReady] = useState(!config.ok);
+  const [drafts, setDrafts] = useState([]);
+  const api = useMemo(() => createDraftApi(), []);
+
+  useEffect(() => {
+    if (!config.ok) return undefined;
+    const supabase = getSupabase();
+    let ignore = false;
+    supabase.auth.getSession().then(({ data }) => {
+      if (ignore) return;
+      setUser(toUser(data.session));
+      setReady(true);
+    });
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(toUser(session));
+      setReady(true);
+    });
+    return () => {
+      ignore = true;
+      data.subscription.unsubscribe();
+    };
+  }, [config.ok]);
+
+  useEffect(() => {
+    if (!user) {
+      setDrafts([]);
+      return undefined;
+    }
+    let ignore = false;
+    api.listDrafts().then((rows) => {
+      if (ignore) return;
+      rememberAccountCopies(rows);
+      setDrafts(rows);
+    }).catch(() => {
+      if (!ignore) setDrafts([]);
+    });
+    return () => {
+      ignore = true;
+    };
+  }, [api, user]);
+
+  async function refreshDrafts() {
+    if (!user) {
+      setDrafts([]);
+      return [];
+    }
+    const rows = await api.listDrafts();
+    rememberAccountCopies(rows);
+    setDrafts(rows);
+    return rows;
+  }
+
+  async function unpublishActivity(activityId) {
+    try {
+      await api.unpublishActivity(activityId);
+      await refreshDrafts();
+      return { ok: true, message: 'Withdrawn from Explore. It is a private draft again.' };
+    } catch (error) {
+      return { ok: false, message: interpretDraftError(error).message };
+    }
+  }
+
+  async function deleteDraft(activityId) {
+    const draft = drafts.find((item) => item.activityId === activityId);
+    try {
+      await api.deleteDraft(activityId);
+      if (user) {
+        removeAccountLink(window.localStorage, user.id, {
+          legacyId: draft?.legacyId,
+          activityId,
+        });
+      }
+      await refreshDrafts();
+      return {
+        ok: true,
+        message: 'Deleted.',
+      };
+    } catch (error) {
+      return { ok: false, message: interpretDraftError(error).message };
+    }
+  }
+
+  async function publishDeviceActivity(activity, extras) {
+    const body = publishBody(activity, extras);
+    if (!body.ok) return { ok: false, conflict: false, message: body.errors[0] };
+    const known = drafts.find((draft) => draft.legacyId === activity.id || draft.activityId === activity.id);
+    try {
+      const saved = known
+        ? await api.saveDraft(known.activityId, known.draftRevision, body.payload)
+        : await api.importLegacy(activity.id, body.payload, crypto.randomUUID());
+      const published = await api.publishActivity(saved.activityId, saved.draftRevision, crypto.randomUUID());
+      writeAccountLink(window.localStorage, user.id, {
+        legacyId: activity.id,
+        activityId: published.activityId,
+        draftRevision: published.draftRevision,
+      });
+      await refreshDrafts();
+      return {
+        ok: true,
+        conflict: false,
+        activityId: published.activityId,
+        versionId: published.versionId,
+        message: 'Shared. Others can play the trained poses without teaching them again.',
+      };
+    } catch (error) {
+      const interpreted = interpretDraftError(error);
+      if (interpreted.conflict) {
+        try {
+          await refreshDrafts();
+        } catch {
+          // The warning still tells the person to reload.
+        }
+      }
+      return { ok: false, ...interpreted };
+    }
+  }
+
+  async function deleteAccount() {
+    const id = user?.id;
+    const publishedIds = drafts.map((draft) => draft.activityId).filter(Boolean);
+    const store = createActivityStore(window.localStorage);
+    const localIds = deviceDraftIds(store.list(), usedLocalIds(window.localStorage));
+    try {
+      await api.deleteAccount();
+    } catch (error) {
+      const message = interpretDraftError(error).message;
+      return { ok: false, message: message === 'Sign in first.' ? message : 'The account could not be deleted.' };
+    }
+    for (const localId of localIds) {
+      store.remove(localId);
+      forgetAccountLocalId(window.localStorage, localId);
+    }
+    for (const activityId of publishedIds) forgetUsed(window.localStorage, activityId);
+    if (id) window.localStorage.removeItem(accountStorageKey(id));
+    setDrafts([]);
+    setUser(null);
+    try {
+      await getSupabase()?.auth.signOut();
+    } catch {
+      // The account row is already gone.
+    }
+    return { ok: true, message: 'Account deleted.' };
+  }
+
+  async function signOut() {
+    const id = user?.id;
+    if (id) clearAccountOnLogout(window.localStorage, id);
+    setDrafts([]);
+    setUser(null);
+    await getSupabase()?.auth.signOut();
+  }
+
+  async function saveDeviceActivity(activity) {
+    const body = importBody(activity);
+    if (!body.ok) return { ok: false, conflict: false, message: body.errors[0] };
+    const known = drafts.find((draft) => draft.legacyId === activity.id || draft.activityId === activity.id);
+    try {
+      const result = known
+        ? await api.saveDraft(known.activityId, known.draftRevision, body.payload)
+        : await api.importLegacy(activity.id, body.payload, crypto.randomUUID());
+      writeAccountLink(window.localStorage, user.id, {
+        legacyId: activity.id,
+        activityId: result.activityId,
+        draftRevision: result.draftRevision,
+      });
+      await refreshDrafts();
+      return {
+        ok: true,
+        conflict: false,
+        message: 'Saved to your account. Captured poses stayed on this device.',
+      };
+    } catch (error) {
+      const interpreted = interpretDraftError(error);
+      if (interpreted.conflict) {
+        try {
+          await refreshDrafts();
+        } catch {
+          // The warning still tells the person to reload.
+        }
+      }
+      return { ok: false, ...interpreted };
+    }
+  }
+
+  const value = {
+    ready,
+    configured: config.ok,
+    problem: config.ok ? '' : config.reason,
+    user,
+    drafts,
+    refreshDrafts,
+    signOut,
+    deleteAccount,
+    saveDeviceActivity,
+    publishDeviceActivity,
+    deleteDraft,
+    unpublishActivity,
+  };
+
+  return (
+    <AccountContext.Provider value={value}>
+      {children}
+    </AccountContext.Provider>
+  );
+}
+
+export function useAccount() {
+  const value = useContext(AccountContext);
+  if (!value) throw new Error('Account is unavailable.');
+  return value;
+}

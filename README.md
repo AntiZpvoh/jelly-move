@@ -12,7 +12,9 @@ pnpm test
 pnpm dev
 ```
 
-Open the localhost address from the terminal. The camera needs localhost or HTTPS.
+Open the localhost address from the terminal. The camera needs localhost or HTTPS. My Library is the first page. Studio is the five setup steps, Play is the session, and Explore is empty until activities can be shared. `/legacy.html` opens the previous pages and uses the same activities already stored in this browser.
+
+The account button opens sign-in over the current page. `/auth` opens that same window over My Library. Use it when this copy has a Supabase project. Put the public project URL and the publishable key, or the legacy anon key, in `apps/web/.env.local` (`apps/web/.env.example` lists the names). Do not put a secret or service-role key there. Google sign-in stays off until a client id and secret are in `supabase/.env` (`supabase/.env.example` lists the names). Do not put that secret in a `VITE_*` variable. Without those values, activities stay on this device. Saving to an account sends the activity text only; captured poses stay in the browser. Signing out leaves those device activities where they are.
 
 ## How to use
 
@@ -22,7 +24,7 @@ Open the localhost address from the terminal. The camera needs localhost or HTTP
 4. For every movement except rest, pick one to three notes. Listen first if you want.
 5. Press Try. Return to rest, then do a movement. A different movement can play next. The same one plays again after rest.
 
-Activities stay in this browser. On the activities page, Save a copy keeps a private file, and Bring a copy back adds those activities again without removing ones already on the device. The file includes recorded poses. The camera picture is not stored or uploaded.
+Activities stay in this browser. The camera picture is not stored or uploaded.
 
 If two movements look too alike, the page asks you to make them more different and capture each again.
 

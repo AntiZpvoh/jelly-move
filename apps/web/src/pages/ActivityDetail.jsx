@@ -1,0 +1,288 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { canPlay, usableCover } from '../../../../src/activity.js';
+import { createActivityStore } from '../../../../src/activity-store.js';
+import { REST_ID } from '../../../../src/body-model.js';
+import { musicConfig } from '../../../../src/config.js';
+import { createAudioSlot } from '../audio-slot.js';
+import { useAccount } from '../cloud/account.jsx';
+import { useAuthDialog } from '../cloud/auth-dialog.jsx';
+import { createDraftApi } from '../cloud/client.js';
+import { localActivityFromTemplate } from '../cloud/drafts.js';
+import { readUsedActivity, readUsedMap, rememberUsedActivity } from '../cloud/used.js';
+import { Icon, IconButton } from '../components/Icon.jsx';
+import { PATH } from '../paths.js';
+
+const TAG_LABELS = {
+  'upper-limb': 'Upper limb',
+  'lower-limb': 'Lower limb',
+  seated: 'Seated',
+  standing: 'Standing',
+};
+
+const GOAL_LABELS = {
+  'active-participation': 'Active participation',
+  'range-of-motion': 'Range of motion',
+};
+
+function labels(ids, names) {
+  return (Array.isArray(ids) ? ids : []).map((id) => names[id]).filter(Boolean);
+}
+
+function soundLabel(notes) {
+  if (!Array.isArray(notes)) return '';
+  return notes.filter((note) => typeof note === 'string' && note).join(' ');
+}
+
+function store() {
+  return createActivityStore(window.localStorage);
+}
+
+export function ActivityDetail() {
+  const { activityId, versionId } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const dialogRef = useRef(null);
+  const leaving = useRef(false);
+  const account = useAccount();
+  const { openAuth } = useAuthDialog();
+  const api = useMemo(() => createDraftApi(), []);
+  const audioRef = useRef(null);
+  const [detail, setDetail] = useState(null);
+  const [status, setStatus] = useState('Loading this activity.');
+  const [message, setMessage] = useState(location.state?.message ?? '');
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    leaving.current = false;
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => {
+      leaving.current = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    document.title = `Jelly Move · ${detail?.payload?.title || 'Activity'}`;
+  }, [detail]);
+
+  function dismiss() {
+    if (leaving.current) return;
+    leaving.current = true;
+    navigate({ pathname: PATH.explore, search: location.search }, { replace: true });
+  }
+
+  useEffect(() => {
+    const slot = createAudioSlot();
+    audioRef.current = slot;
+    return () => {
+      audioRef.current = null;
+      slot.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
+    let ignore = false;
+    setStatus('Loading this activity.');
+    api.getDetail(activityId, versionId ?? null).then((row) => {
+      if (ignore) return;
+      setDetail(row);
+      setStatus(row ? '' : 'This activity could not be found.');
+    }).catch(() => {
+      if (ignore) return;
+      setDetail(null);
+      setStatus('This activity could not be loaded.');
+    });
+    return () => {
+      ignore = true;
+    };
+  }, [activityId, api, versionId]);
+
+  useEffect(() => {
+    if (!account.user || !activityId) return undefined;
+    let ignore = false;
+    api.listBookmarks().then((rows) => {
+      if (!ignore) setSaved((rows ?? []).some((row) => row.activity_id === activityId));
+    }).catch(() => {
+      if (!ignore) setSaved(false);
+    });
+    return () => {
+      ignore = true;
+    };
+  }, [account.user, activityId, api]);
+
+  async function listen(notes) {
+    const audio = await audioRef.current?.load();
+    if (!audio) {
+      setMessage('Sound is not ready. Press Listen again.');
+      return;
+    }
+    try {
+      await audio.unlock();
+      audio.setVolume(detail?.payload?.audio?.volumeDb ?? musicConfig.volumeDb);
+      const outcome = audio.play(notes, {
+        duration: musicConfig.durationSeconds,
+        velocity: musicConfig.velocity,
+      });
+      if (!outcome.played) setMessage('Nothing played. Press Listen again.');
+    } catch {
+      setMessage('Sound is not ready. Press Listen again.');
+    }
+  }
+
+  function useHere() {
+    if (!detail?.payload) return;
+    const map = readUsedMap(window.localStorage);
+    const existingId = map[detail.activityId];
+    const existing = existingId
+      ? (store().list().find((item) => item.id === existingId) ?? readUsedActivity(window.localStorage, existingId))
+      : null;
+    if (existing) {
+      if (!canPlay(existing)) {
+        setMessage('This activity could not be played.');
+        return;
+      }
+      navigate(PATH.play(existing.id));
+      return;
+    }
+    const activity = localActivityFromTemplate(detail.payload, crypto.randomUUID());
+    if (!activity || !canPlay(activity)) {
+      setMessage('This activity could not be played.');
+      return;
+    }
+    try {
+      rememberUsedActivity(window.localStorage, detail.activityId, activity);
+      navigate(PATH.play(activity.id));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'This activity could not be opened.');
+    }
+  }
+
+  async function share() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setMessage('Link copied.');
+    } catch {
+      setMessage(window.location.href);
+    }
+  }
+
+  async function toggleSaved() {
+    if (!account.user || !detail) {
+      openAuth();
+      return;
+    }
+    const next = !saved;
+    setSaved(next);
+    try {
+      await api.setBookmark(detail.activityId, next);
+    } catch (error) {
+      setSaved(!next);
+      setMessage(error instanceof Error ? error.message : 'This could not be saved.');
+    }
+  }
+
+  const payload = detail?.payload;
+  const movements = (Array.isArray(payload?.movements) ? payload.movements : [])
+    .filter((movement) => movement?.id !== REST_ID);
+  const tags = labels(payload?.tags, TAG_LABELS);
+  const goals = labels(payload?.suggestedGoals, GOAL_LABELS);
+  const instructions = typeof payload?.instructions === 'string' ? payload.instructions.trim() : '';
+  const description = typeof payload?.description === 'string' ? payload.description.trim() : '';
+  const cover = usableCover(payload?.cover);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="shared-dialog"
+      aria-labelledby={detail ? 'shared-title' : undefined}
+      aria-label={detail ? undefined : 'Activity'}
+      onClose={dismiss}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) dismiss();
+      }}
+    >
+      <div className="shared-window">
+        <button type="button" className="shared-close" aria-label="Close" onClick={dismiss}><Icon name="x" /></button>
+        {status ? <p className="hint">{status}</p> : null}
+        {detail ? (
+        <article className="shared">
+          {cover ? (
+            <div className="shared-cover cover cover-photo">
+              <img src={cover} alt="" />
+            </div>
+          ) : (
+            <div className="shared-cover cover cover-mint" aria-hidden="true">
+              <span className="library-mark"><Icon name="note" /></span>
+            </div>
+          )}
+          <h1 id="shared-title">{payload.title || 'Activity'}</h1>
+          <p className="shared-by">
+            <Icon name="person" />
+            <strong>{detail.authorDisplay}</strong>
+          </p>
+          <p className="shared-version">{`Version ${detail.versionNumber} · CC BY 4.0`}</p>
+          {tags.length > 0 ? (
+            <ul className="shared-tags">
+              {tags.map((tag) => <li key={tag}>{tag}</li>)}
+            </ul>
+          ) : null}
+          {description ? <p className="shared-lead">{description}</p> : null}
+          <div className="shared-actions">
+            <IconButton className="shared-use" icon="person" onClick={useHere}>Use activity</IconButton>
+            <button
+              type="button"
+              className="shared-icon"
+              aria-pressed={saved}
+              aria-label={saved ? 'Saved' : 'Save'}
+              onClick={toggleSaved}
+            >
+              <Icon name="heart" />
+            </button>
+            <button type="button" className="shared-icon" aria-label="Share" onClick={share}>
+              <Icon name="share" />
+            </button>
+          </div>
+          {movements.length > 0 ? (
+            <section className="shared-section">
+              <h2>Movement and music</h2>
+              <ul className="shared-moves">
+                {movements.map((movement) => {
+                  const notes = soundLabel(movement.output?.notes);
+                  return (
+                    <li className="shared-move" key={movement.id}>
+                      <span className="shared-mark" aria-hidden="true"><Icon name="person" /></span>
+                      <div>
+                        <h3>{movement.name || 'Movement'}</h3>
+                        {movement.instruction ? <p>{movement.instruction}</p> : null}
+                      </div>
+                      {notes ? (
+                        <button type="button" className="shared-sound" onClick={() => listen(movement.output.notes)}>
+                          {notes}
+                        </button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
+          {goals.length > 0 ? (
+            <section className="shared-section">
+              <h2>Suggested goals</h2>
+              <p>{goals.join(', ')}.</p>
+            </section>
+          ) : null}
+          {instructions ? (
+            <section className="shared-section">
+              <h2>Session instructions</h2>
+              <p>{instructions}</p>
+            </section>
+          ) : null}
+        </article>
+        ) : null}
+        <p className="message" role="status">{message}</p>
+      </div>
+    </dialog>
+  );
+}

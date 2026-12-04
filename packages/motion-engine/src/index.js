@@ -10,7 +10,9 @@ export {
   buildModel,
   classifyPose,
   featuresFromPose,
+  portableModel,
   poseDistance,
+  usableModel,
 } from './body-model.js';
 export { POSE_CONNECTIONS, adaptFrame } from './pose-frame.js';
 export { createPoseSmoother } from './smooth-pose.js';

@@ -404,11 +404,13 @@ h3 {
 }
 
 .message {
-  min-height: 0;
+  min-height: 1.5em;
   margin: 0 0 16px;
 }
 
-.message:empty { display: none; }
+.steps > .message {
+  margin: 0;
+}
 
 .stage-actions {
   display: flex;
@@ -478,7 +480,10 @@ h3 {
 
 #learn-status { margin-bottom: 24px; }
 
-#seen-status:empty { display: none; }
+#seen-status,
+.seen-status {
+  min-height: 1.5em;
+}
 
 .teach-layout {
   display: grid;
@@ -638,7 +643,8 @@ canvas {
   flex-wrap: nowrap;
 }
 
-.movement-row input[type="text"] {
+.movement-row input[type="text"],
+.movement-row select {
   flex: 1 1 14rem;
   width: auto;
   max-width: 24rem;
@@ -673,7 +679,7 @@ canvas {
 
 #teach-list .teach-actions {
   display: grid;
-  grid-template-columns: 9rem 12.25rem 7.25rem;
+  grid-template-columns: 9rem 10.25rem 10.25rem;
   gap: 20px;
   align-items: center;
 }
@@ -696,6 +702,8 @@ label {
 }
 
 input[type="text"],
+input[type="email"],
+input[type="password"],
 select {
   display: block;
   width: 100%;
@@ -790,11 +798,13 @@ label input[type="range"] {
 
 @media (max-width: 700px) {
   .page { width: min(100% - 32px, 1120px); }
+  .message { min-height: 3em; }
   .topbar,
   .activity-card,
   .teach-layout { display: flex; flex-direction: column; align-items: stretch; }
   h1 { font-size: 32px; letter-spacing: -0.6px; }
-  .movement-row input[type="text"] { flex-basis: 100%; max-width: none; }
+  .movement-row input[type="text"],
+  .movement-row select { flex-basis: 100%; max-width: none; }
   #sound-list { display: block; }
   #sound-list .sound-row {
     display: flex;
@@ -805,7 +815,7 @@ label input[type="range"] {
   #teach-list .movement-row { flex-wrap: wrap; }
   #teach-list .teach-actions {
     width: 100%;
-    grid-template-columns: minmax(0, 1fr) minmax(9rem, 12.25rem) minmax(6rem, 7.25rem);
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 

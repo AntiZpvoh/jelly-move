@@ -30,7 +30,7 @@ export function splitLegacyActivity(activity, {
     runtimeContractVersion: 1,
     title: cleanTitle(activity?.name),
     description: '',
-    instructions: 'Teach the resting pose and each movement before starting.',
+    instructions: 'Play the trained movements. You do not need to teach them again.',
     tags: [],
     suggestedGoals: [],
     recognition: {

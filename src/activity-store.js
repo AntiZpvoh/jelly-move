@@ -94,6 +94,15 @@ export function createActivityStore(storage, { now = () => new Date().toISOStrin
       write(data);
       return clone(next);
     },
+    remember(activity) {
+      const data = read();
+      const found = data.activities.find((item) => item.id === activity.id);
+      if (found) return clone(found);
+      const next = createActivity({ ...activity, updatedAt: now() });
+      data.activities.push(next);
+      write(data);
+      return clone(next);
+    },
     remove(id) {
       const data = read();
       data.activities = data.activities.filter((item) => item.id !== id);

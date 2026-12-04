@@ -10,5 +10,7 @@ export {
   buildModel,
   classifyPose,
   featuresFromPose,
+  portableModel,
   poseDistance,
+  usableModel,
 } from '@jelly-move/motion-engine';

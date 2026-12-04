@@ -6,6 +6,7 @@ import {
   canPlay,
   createActivity,
   movementNotes,
+  usableCover,
   removeMovement,
   setOctave,
 } from '../src/activity.js';
@@ -251,4 +252,16 @@ test('an older activity keeps its name and notes and drops outdated samples', ()
   assert.equal(migrated.strictness, 'loose');
   assert.deepEqual(migrated.samples, []);
   assert.match(fresh.getItem('jelly-move.activities.v2'), /Raise your hand/);
+});
+
+test('a cover picture stays on the device activity and a link or oversized picture is dropped', () => {
+  const picture = `data:image/jpeg;base64,${'a'.repeat(80)}`;
+  const storage = memoryStorage();
+  const store = createActivityStore(storage);
+  const created = store.create();
+  store.save({ ...created, name: 'Reach', cover: picture });
+  assert.equal(store.list()[0].cover, picture);
+  store.save({ ...store.list()[0], cover: 'https://example.com/cover.jpg' });
+  assert.equal(store.list()[0].cover, '');
+  assert.equal(usableCover(`${picture}${'a'.repeat(48000)}`), '');
 });

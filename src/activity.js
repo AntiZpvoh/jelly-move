@@ -1,7 +1,14 @@
 import { musicConfig } from './config.js';
-import { REST_ID, buildModel } from './body-model.js';
+import { REST_ID, buildModel, usableModel } from './body-model.js';
 
 const PITCHES = ['C', 'D', 'E', 'G', 'A'];
+export const MAX_COVER_CHARS = 48000;
+
+export function usableCover(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_COVER_CHARS) return '';
+  if (!/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)) return '';
+  return value;
+}
 
 export function createActivity(overrides = {}) {
   const extraId = overrides.extraId || crypto.randomUUID();
@@ -21,6 +28,8 @@ export function createActivity(overrides = {}) {
     })) : [],
     strictness: overrides.strictness ?? 'normal',
     volumeDb: overrides.volumeDb ?? musicConfig.volumeDb,
+    cover: usableCover(overrides.cover),
+    model: usableModel(overrides.model),
     updatedAt: overrides.updatedAt ?? new Date().toISOString(),
   };
 }
@@ -107,6 +116,7 @@ export function displayName(activity) {
 }
 
 export function canPlay(activity) {
-  return activityIssues(activity).length === 0
-    && buildModel(activity.samples, activity.movements).ok;
+  if (activityIssues(activity).length > 0) return false;
+  if (buildModel(activity.samples, activity.movements).ok) return true;
+  return Boolean(usableModel(activity.model));
 }

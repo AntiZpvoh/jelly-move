@@ -2,7 +2,7 @@
 
 > Version: 1.0-draft | Status: Proposed / implementation-ready architecture, pending integration validation
 > Baseline: user-provided `jelly-move-main.zip`, ZIP comment commit `0eb9ee2a8389b93670b1cc52b7cb8a330d00a41b`, package version 0.1.0.
-> Purpose: migrate from a local movement-to-music tool to a community Activity platform where music therapists can Create / Play / Share / Remix.
+> Purpose: migrate from a local movement-to-music tool to a community Activity platform where music therapists can Create / Play / Share.
 > This document specifies the target product and engineering migration, not completed functionality. Both the product interface and engineering documentation use English.
 
 ## 0. Executive summary
@@ -11,7 +11,7 @@ Jelly Move's core asset is the Activity, not an individual AI model. An Activity
 
 The migration uses a single Git repository, a modular TypeScript monorepo, a React + Vite frontend, and a Supabase backend. The browser continues to handle camera capture, MediaPipe, movement recognition, and Tone.js audio without sending live video or body features to the cloud. Preserve existing demonstration-based movement learning; first implement shareable templates requiring local Teach/Calibrate, then gradually add rule-based movements that do not require repeated demonstrations. Do not rewrite the entire runtime at once for platformization.
 
-Minimum platform loop: A creates an Activity → demonstrates and tests locally → publishes a template without body samples → B discovers the template in Explore → calibrates locally and plays → B remixes it into an independent draft → publishes the derivative → the original remains unchanged and attribution is traceable.
+Minimum platform loop: A creates an Activity → demonstrates and tests locally → publishes a template without body samples → B discovers the template in Explore → calibrates locally and plays. The published version stays as it was.
 
 ### Architecture decision records
 
@@ -20,7 +20,7 @@ Minimum platform loop: A creates an Activity → demonstrates and tests locally 
 | ADR-01 | Single-repository pnpm workspace; independent web / Supabase deployments | One commit can cover schema, editor, runtime, and database changes |
 | ADR-02 | Prioritize MediaPipe Full and the existing demonstration classifier | Already implemented in the ZIP; avoid duplicate development |
 | ADR-03 | Separate Activity Template from Local Calibration | Share without distributing body data; enable reuse across clients |
-| ADR-04 | Immutable published revisions; Remix pins the source revision | Reproducibility and independent creation |
+| ADR-04 | Immutable published revisions | A published version stays as it was |
 | ADR-05 | Preserve existing Rest / different movement trigger semantics | Consistent with PRODUCT.md and tests; do not silently revert to the earlier strict global Rest mode |
 | ADR-06 | Public works require explicit licensing; CC BY 4.0 for the first release | Reduce adaptation-rule complexity; subject to product/legal review |
 | ADR-07 | No client accounts or cloud client records in the first release | Reduce identity, privacy, and clinical data risks |
@@ -45,7 +45,7 @@ Minimum platform loop: A creates an Activity → demonstrates and tests locally 
 | `PRODUCT.md`, `DESIGN.md` | English UI; calm/clear/bodily; Lovable cream/charcoal; no engineering jargon | Preserve visual and usability principles; add community rules |
 | `tests/*.test.js` | Actual `npm test` result: 46/46 pass | Migration regression gate; do not reduce behavioral coverage |
 
-The existing repository has no React, TypeScript, account system, cloud database, actual published revisions, or Remix. There is no evidence that guitar samples have been implemented. The existing demonstration classifier is neither Teachable Machine nor neural-network retraining; it constructs features from MediaPipe world coordinates and computes a centroid for each class. Classification confidence is a distance-difference score, not a calibrated probability. Within-training separability checks do not establish cross-person generalization.
+The existing repository has no React, TypeScript, account system, cloud database, or actual published revisions. There is no evidence that guitar samples have been implemented. The existing demonstration classifier is neither Teachable Machine nor neural-network retraining; it constructs features from MediaPipe world coordinates and computes a centroid for each class. Classification confidence is a distance-difference score, not a calibrated probability. Within-training separability checks do not establish cross-person generalization.
 
 ### 1.2 Risks to fix rather than migrate unchanged
 
@@ -60,14 +60,14 @@ The existing repository has no React, TypeScript, account system, cloud database
 
 ### 2.1 Users and permissions
 
-- Creator / Therapist: registered users can create, save, publish, bookmark, use, and Remix; other authors cannot edit their works. Therapist identity is self-declared in the first release, not credential verification.
+- Creator / Therapist: registered users can create, save, publish, bookmark, and use activities; other authors cannot edit their works. Therapist identity is self-declared in the first release, not credential verification.
 - Participant / Client: enters local Play through the therapist without an account and does not see Studio or community profiles.
-- Visitor: can browse public works, read details, and use them locally without signing in; bookmarking, cloud saving, publishing, and Remix require sign-in. Local creation followed by explicit import is supported.
+- Visitor: can browse public works, read details, and use them locally without signing in; bookmarking, cloud saving, and publishing require sign-in. Local creation followed by explicit import is supported.
 - Moderator: restricted backend role for reports and takedowns; does not automatically gain access to data on client devices.
 
 ### 2.2 MVP P0 / P1 / non-goals
 
-P0: preserve all core tool behavior; Activity schema, private drafts, cloud saving, public publishing, immutable versions, Explore, details, bookmarks, copyable links, Use + local Teach, Remix + attribution, RLS, reporting/takedowns, and existing Activity import/export.
+P0: preserve all core tool behavior; Activity schema, private drafts, cloud saving, public publishing, immutable versions, Explore, details, bookmarks, copyable links, Use + local Teach, RLS, reporting/takedowns, and existing Activity import/export.
 
 P1: rule-based movements, calibration relative to comfortable movement range, guitar samples and strumming, unlisted sharing, improved caching, creator profiles, more instruments, and mobile optimization. Guitar can be delivered independently earlier if needed, but must not block the platform loop.
 
@@ -75,7 +75,7 @@ Explicit non-goals: client accounts and health records, patient management/EHR, 
 
 ### 2.3 Product success metrics (non-clinical)
 
-First-creation completion rate, detail-to-Ready/Play completion rate, valid publication count, cross-author reuse count, post-Remix republication rate, failure rate, audio startup time, and false-trigger reports. If product analytics are collected, record only coarse interface actions; never send joint coordinates, samples, client identifiers, or therapy session events. No third-party session replay by default.
+First-creation completion rate, detail-to-Ready/Play completion rate, valid publication count, cross-author reuse count, failure rate, audio startup time, and false-trigger reports. If product analytics are collected, record only coarse interface actions; never send joint coordinates, samples, client identifiers, or therapy session events. No third-party session replay by default.
 
 ## 3. Information architecture & workflows
 
@@ -133,23 +133,9 @@ flowchart TD
 
 Direct use of a public Activity means no need to copy or edit the work, not a guarantee of recognition for every body without calibration. Demonstration-based recognition requires capturing the local participant's comfortable poses (the therapist may operate the UI). Store data in session memory by default; persist only after an explicit Remember on this device choice with a shared-device risk notice. Before reuse, confirm the participant, camera orientation, recognition algorithm version, and movement signature. If calibration fails, retry, choose another Activity, or exit; never force a standard pose. The pinned revision does not refresh automatically during a session.
 
-### 3.4 Flow C — Remix & Republish
+### 3.4 Flow C — Publish & Share lifecycle
 
-```mermaid
-flowchart LR
-  A[Published revision] --> B[Remix]
-  B --> C[New owner / independent draft]
-  C --> D[Edit moves and sounds]
-  D --> E[Teach and test locally]
-  E --> F[Publish new revision]
-  F --> G[Credit source revision]
-```
-
-The server creates a new activity UUID from the source revision, copies allowlisted template fields, assigns the author, and establishes parentVersionId/rootActivityId. Never copy calibration, samples, bookmarks, or sessions. Preserve movement IDs for source comparison, but reconfirm or recreate local calibration for a Remix. An author's own new revision is not a Remix; other users need not fork the repository, and no merge-back operation is provided. Display Remixed from, author, version, change description, and ancestry. If the source becomes invisible or is taken down, retain required attribution/source IDs without continuing to publish prohibited content.
-
-### 3.5 Flow D — Publish & Share lifecycle
-
-Draft (editable) → Published v1 (immutable); further editing creates a new draft (based on v1) → Published v2. Takedown/archive stops new access and distribution. Separate the Activity identity from revision content; read all public titles, descriptions, rules, and licenses from the published snapshot. Ordinary share links point to the latest visible revision; pinned links explicitly show the version. Bookmarks follow the activity; Play/Remix pin versionId. Users actively choose whether to accept update prompts. Downloaded data cannot be remotely recalled; do not promise to revoke offline copies or adaptations already lawfully licensed.
+Draft (editable) → Published v1 (immutable); further editing creates a new draft (based on v1) → Published v2. Takedown/archive stops new access and distribution. Separate the Activity identity from revision content; read all public titles, descriptions, rules, and licenses from the published snapshot. Ordinary share links point to the latest visible revision; pinned links explicitly show the version. Bookmarks follow the activity; Play pins versionId. Users actively choose whether to accept update prompts. Downloaded data cannot be remotely recalled; do not promise to revoke offline copies already lawfully licensed.
 
 ## 4. Target architecture
 
@@ -200,7 +186,7 @@ jelly-move/
   packages/database/        # generated DB types, data access helpers
   packages/ui/              # optional extraction after second consumer
   supabase/migrations/       # schema, RLS, functions, indexes
-  supabase/functions/        # auth / publish / remix / moderation commands
+  supabase/functions/        # auth / publish / moderation commands
   supabase/tests/            # policy & transaction tests
   docs/                     # this spec, ADRs, test plans
   tests/legacy/              # baseline tests until mapped to modules
@@ -331,16 +317,15 @@ Add `joint-rule` discriminant with declarative metric, side, relative activation
 | `activities` | id uuid PK, owner_id FK, current_version_id nullable, created_at, updated_at, archived_at, distribution_state; owner immutable |
 | `activity_drafts` | activity_id PK/FK, base_version_id nullable, payload jsonb, draft_revision int, updated_at; one mutable draft/activity |
 | `activity_versions` | id uuid PK, activity_id FK, version_number int, payload jsonb, license, visibility, published_at, attribution snapshot, content_hash; unique(activity_id, version_number) |
-| `activity_lineage` | child_activity_id PK, source_version_id FK, root_activity_id FK, source_author_display, created_at; immutable origin |
 | `bookmarks` | user_id + activity_id composite PK, created_at |
 | `activity_reports` | id, reporter_id, target_version_id, reason enum, details bounded, status, created_at |
 | `moderation_actions` | actor_id, target, reason, state, timestamp; append-only, restricted |
 | `command_requests` | caller_id, command, idempotency_key, result_reference; unique triple, bounded retention |
 | `legacy_imports` | owner_id, legacy_id, activity_id, imported_at; unique(owner_id, legacy_id) |
 
-Use `timestamptz`, DB-generated timestamps/UUID, FK constraints, check enums and revision >0, composite constraints to ensure current_version belongs to its activity. No cascade deleting a source revision referenced by a Remix; retain minimal provenance tombstone and handle account deletion/privacy separately. Version payload and license immutable; visibility access decisions and moderation state are separate mutable controls or restricted metadata, not content mutation. For P0 public/private only: private draft, public published. P1 unlisted needs non-guessable token/capability via controlled lookup, no broad anonymous select; not a privacy guarantee if link is forwarded.
+Use `timestamptz`, DB-generated timestamps/UUID, FK constraints, check enums and revision >0, composite constraints to ensure current_version belongs to its activity. Handle account deletion and privacy separately. Version payload and license immutable; visibility access decisions and moderation state are separate mutable controls or restricted metadata, not content mutation. For P0 public/private only: private draft, public published. P1 unlisted needs non-guessable token/capability via controlled lookup, no broad anonymous select; not a privacy guarantee if link is forwarded.
 
-Index: public current activity join and published_at desc/id; FTS GIN on published title/description and instructions if needed; tags GIN; owner_id, version FK, source_version_id, bookmarks user_id. Cursor pagination (publishedAt, id), default 20 max 50. Never include drafts in Explore. Historical revisions may be read when their distribution state allows, but search only current public revision.
+Index: public current activity join and published_at desc/id; FTS GIN on published title/description and instructions if needed; tags GIN; owner_id, version FK, bookmarks user_id. Cursor pagination (publishedAt, id), default 20 max 50. Never include drafts in Explore. Historical revisions may be read when their distribution state allows, but search only current public revision.
 
 ### 6.2 Access matrix (enforced in DB/backend, not just UI)
 
@@ -349,25 +334,23 @@ Index: public current activity join and published_at desc/id; FTS GIN on publish
 | Active public version/detail | read | read | read | read |
 | Draft | none | none | read/edit through validated commands | none by default |
 | Publish/revise | none | none | command | none |
-| Remix source | none (login required) | command on permitted visible version | command | same as account |
 | Bookmark | none | own only | own only | own only |
 | Private profile/account data | none | own only | own only | minimum necessary |
 | Reports | none | create own; no others' reports | same | review |
 | Hide/archive | none | none | archive own via command | moderation command |
 
-Enable RLS on all exposed tables; default deny; `auth.uid()` for owner policies; explicit grants. Expose only public projection fields; SQL views must not bypass underlying access checks (security invoker or controlled API). Revoke direct INSERT/UPDATE/DELETE on immutable versions, lineage and publication pointer from browser roles. Do not let caller supply ownerId, publish timestamp, moderation role, source attribution or version number. Admin roles only trusted server-managed claims/table. No service-role or secret key in frontend `VITE_*`. Rate limit write commands and reports. CSP, HTTPS, output text escaping, sanitized Markdown if used; no user-supplied executable HTML or remote models. No arbitrary URL fetch on server; no client-supplied custom storage paths. Restrict CORS to expected origins; check auth/authorization in each function. Model/assets version pin and license manifest.
+Enable RLS on all exposed tables; default deny; `auth.uid()` for owner policies; explicit grants. Expose only public projection fields; SQL views must not bypass underlying access checks (security invoker or controlled API). Revoke direct INSERT/UPDATE/DELETE on immutable versions and the publication pointer from browser roles. Do not let caller supply ownerId, publish timestamp, moderation role, or version number. Admin roles only trusted server-managed claims/table. No service-role or secret key in frontend `VITE_*`. Rate limit write commands and reports. CSP, HTTPS, output text escaping, sanitized Markdown if used; no user-supplied executable HTML or remote models. No arbitrary URL fetch on server; no client-supplied custom storage paths. Restrict CORS to expected origins; check auth/authorization in each function. Model/assets version pin and license manifest.
 
 ### 6.3 Commands and transaction boundaries
 
-Use Supabase SDK for safe RLS-protected reads; validated Edge Function or RPC commands for writes. Shared schema validation in server function plus DB constraints. For publish/remix, use one transaction in Postgres RPC, not multiple independent HTTP mutations. Prefer least-privilege invoker where practical; if using security definer, fixed search_path, schema-qualified objects, revoke PUBLIC execute, explicit caller and access checks; if only server role can invoke, derive caller from verified JWT and check in trusted command, never accept arbitrary user ID from frontend. Audit roles and test direct REST bypass.
+Use Supabase SDK for safe RLS-protected reads; validated Edge Function or RPC commands for writes. Shared schema validation in server function plus DB constraints. For publish, use one transaction in Postgres RPC, not multiple independent HTTP mutations. Prefer least-privilege invoker where practical; if using security definer, fixed search_path, schema-qualified objects, revoke PUBLIC execute, explicit caller and access checks; if only server role can invoke, derive caller from verified JWT and check in trusted command, never accept arbitrary user ID from frontend. Audit roles and test direct REST bypass.
 
 | Command | Input | Server behavior |
 |---|---|---|
 | `createDraft` | template, idempotencyKey | create owner-bound activity+draft transaction |
 | `saveDraft` | activityId, expectedDraftRevision, payload | validate draft, compare-and-swap, increment revision; 409 conflict |
 | `publishActivity` | activityId, expectedDraftRevision, license, idempotencyKey | lock activity/draft, verify owner & complete template, license and moderation, allocate revision, insert snapshot, update pointer atomically |
-| `remixActivity` | sourceVersionId, idempotencyKey | verify current access/license, copy only shareable fields, create independent owner activity/draft/lineage transaction |
-| `archiveActivity` | activityId | verify owner, stop new distribution; no destructive lineage deletion |
+| `archiveActivity` | activityId | verify owner, stop new distribution; do not delete published versions |
 | `setBookmark` | activityId, saved | own upsert/delete; visible when adding; allow remove if archived |
 | `reportActivity` | versionId, reason, details | validate visibility, limit abuse, create restricted report |
 | `importLegacy` | legacyId, sanitized template, idempotencyKey | owner-bound private draft, unique import record; no samples |
@@ -378,7 +361,7 @@ Read contracts: `listPublicActivities(query, filters, cursor)`, `getActivityDeta
 
 ### 6.4 Publishing / moderation / licensing
 
-P0 default all public publish actions require explicit CC BY 4.0 selection and acknowledgement; author can keep work private instead. Preserve source title, creator credit, source link/version, license and changes in every Remix. Original and derived templates contain no third-party media by default; bundled sample licenses handled separately. CC license choice, takedown policy, author deletion and retained attribution need review before public launch. No promise to revoke existing legitimate copies. Report categories privacy leak, unsafe/misleading instruction, copyright, abuse; moderator hide affects discoverability and new access, can suspend new remixes, retains minimal internal audit. Do not display “clinically approved” unless separately verified. Provide report and contact channel before open registration.
+P0 default all public publish actions require explicit CC BY 4.0 selection and acknowledgement; author can keep work private instead. A published template contains no third-party media by default; bundled sample licenses are handled separately. CC license choice, takedown policy, and author deletion need review before public launch. No promise to revoke existing legitimate copies. Report categories privacy leak, unsafe/misleading instruction, copyright, abuse; moderator hide affects discoverability and new access and retains a minimal internal audit. Do not display “clinically approved” unless separately verified. Provide report and contact channel before open registration.
 
 ## 7. Runtime behavior and improvements
 
@@ -410,7 +393,7 @@ P0 preserve soft synth and 1–3 pentatonic notes. P1 add instrument registry (`
 
 Inherit `PRODUCT.md` / `DESIGN.md` rather than introducing another visual system: cream #f7f4ed, charcoal #1c1c1c, muted #5f5f5d, borders #eceae4; primary 6px radius, cards 12px, no heavy shadows, English UI, 44px min targets, reduced motion. Use supplied logo in `statics/logo.png` after checking transparent/background treatment; no new logo required. Avoid confidence numbers, ms, technical model labels in primary therapist flow. Advanced diagnostics may be developer-only.
 
-Explore: searchable cards with preset cover, title, author, instrument, position/body part, Remix indication; empty/loading/error states; query/filter reflected in URL; detail shows instructions, movement→sound preview, suggested goals disclaimer, version/source/license, prominent Use Activity and secondary Remix, bookmark/share/report.
+Explore: searchable cards with preset cover, title, author, instrument, position/body part; empty/loading/error states; query/filter reflected in URL; detail shows instructions, movement→sound preview, suggested goals disclaimer, version/license, prominent Use Activity, bookmark/share/report.
 
 Studio: one step at a time, camera on body steps only; publish review separate from core creation. My Library: My drafts / Published / Saved / On this device, status and update indicator. Play: activity name, camera preview optional, large readable cue, note feedback, Pause/Mute/Stop; no account UI, no prompts demanding movements beyond comfort. Use keyboard navigation, focus trap/return in dialogs, screen-reader status announcements throttled to avoid flooding, text not color-only status, accessible camera permission/retry. Don't use “failure” language for a participant's limited movement. Mobile portrait and tablet layout; test real devices.
 
@@ -432,7 +415,7 @@ Studio: one step at a time, camera on body steps only; publish review separate f
 | M2 React migration | route shell, Library, five-step Studio, Play and local import; retain visual tokens | existing feature parity, camera cleanup and React lifecycle tests; old origin backup path |
 | M3 Cloud private library | Supabase migrations/auth/RLS, draft commands, optimistic concurrency, signed-in library, import | two accounts cannot read/change each other's drafts; idempotent import; logout local isolation |
 | M4 Publish & Explore | immutable version transaction, public details/search/filter, bookmark/share, Use with local Teach | A publishes, B can discover and play after calibration; no sample data in API requests; revision race tests |
-| M5 Remix & safety | lineage, attribution, republish, archive/report/moderation, license review | end-to-end A→B Remix→B publish; source unchanged; hidden item not discoverable; security review |
+| M5 Safety | archive/report/moderation, license review | hidden item not discoverable; security review |
 | M6 Extensions (P1) | rule recognizer, guitar, performance tuning, optional unlisted | feature-specific tests and device benchmark; no regression |
 
 Each milestone one or more focused PRs; not one big rewrite. M1 and M2 may interleave by feature, but keep a runnable local experience at every merge. M4 can ship to private beta; open public registration only after M5. Feature flags gate cloud workflows, not security checks. Avoid splitting code repos or adding dedicated API server without measured need.
@@ -448,7 +431,7 @@ Each milestone one or more focused PRs; not one big rewrite. M1 and M2 may inter
 - JM-007 Auth, private draft repository, conflict UI, local import.
 - JM-008 Publish transaction, immutable snapshots, validation, Explore/detail/search.
 - JM-009 Use with device-local calibration and revision pinning; session privacy test.
-- JM-010 Remix transaction, lineage UI, bookmarks/share, attribution.
+- JM-010 Bookmarks and share links.
 - JM-011 Archive/report/moderation, license/privacy notice, security review.
 - JM-012 Browser/device QA, CI/CD, deployment and rollback runbook.
 
@@ -468,7 +451,6 @@ Every task includes tests, schema/docs updates where relevant and no unrelated r
 | Lifecycle | repeated start/stop, navigation while camera permission pending, background tab, React remount, no orphan camera stream/RAF/audio |
 | RLS | anonymous/owner/non-owner/moderator; direct REST writes denied; public reads allowed; draft/hidden access denied |
 | Publication | validation failure no side effects; double submit same id; concurrent revisions; immutable content; stale save conflict |
-| Remix | source version fixed; owner changed; source unchanged; no copied private fields; nested provenance; archived/downlisted behavior |
 | Migration | v1/v2 import, invalid samples, repeated import, network failure, cross-origin export, unchanged original keys |
 | Network/privacy | inspect requests during capture and Play; no camera/pose/sample/session payload; no third-party telemetry capture |
 | Accessibility | keyboard, focus, reduced motion, screen reader, responsive and permission error flows |
@@ -481,7 +463,7 @@ On a documented reference laptop/tablet and browser, target ≥20 processed fram
 
 ### 11.3 Platform release acceptance scenario
 
-A signs up → creates Gentle Reaching → locally teaches Rest & two movements → tests → publishes v1 → B logs in and finds it → B uses without copying → locally teaches different comfortable positions → hears notes → B remixes v1 and changes sound → publishes independent Activity → A's v1 unchanged → B sees attribution → A publishes v2 → B's lineage still points to v1 → ongoing Play stays pinned → unauthorized user cannot access drafts → moderation hide removes target from Explore and blocks new loads according to policy. Inspect network/DB to prove samples are absent. Test failed publish and remix retries. No public release until all P0 criteria pass.
+A signs up → creates Gentle Reaching → locally teaches Rest & two movements → tests → publishes v1 → B logs in and finds it → B uses without copying → locally teaches different comfortable positions → hears notes → A's v1 unchanged → A publishes v2 → ongoing Play stays pinned to the version it started → unauthorized user cannot access drafts → moderation hide removes target from Explore and blocks new loads according to policy. Inspect network/DB to prove samples are absent. Test failed publish retries. No public release until all P0 criteria pass.
 
 ## 12. Deployment / operations
 

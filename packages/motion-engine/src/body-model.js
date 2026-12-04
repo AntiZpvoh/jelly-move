@@ -213,3 +213,28 @@ export function acceptedPose(vector, model, strictness = 'normal') {
   if (!result.id || result.confidence < minimum) return { id: null, confidence: result.confidence };
   return result;
 }
+
+export function usableModel(model) {
+  if (!model || !Array.isArray(model.centroids) || model.centroids.length < 2) return null;
+  if (typeof model.maxDistance !== 'number' || !Number.isFinite(model.maxDistance) || model.maxDistance <= 0) return null;
+  const centroids = [];
+  for (const centroid of model.centroids) {
+    if (!centroid || typeof centroid.id !== 'string' || !centroid.id) return null;
+    if (!Array.isArray(centroid.mean) || centroid.mean.length !== VECTOR_LENGTH) return null;
+    if (centroid.mean.some((value) => typeof value !== 'number' || !Number.isFinite(value))) return null;
+    centroids.push({ id: centroid.id, mean: centroid.mean.slice() });
+  }
+  return { centroids, maxDistance: model.maxDistance };
+}
+
+export function portableModel(model) {
+  const usable = usableModel(model);
+  if (!usable) return null;
+  return {
+    maxDistance: usable.maxDistance,
+    centroids: usable.centroids.map((centroid) => ({
+      id: centroid.id,
+      mean: centroid.mean,
+    })),
+  };
+}

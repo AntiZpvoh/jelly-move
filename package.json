@@ -5,12 +5,13 @@
   "type": "module",
   "packageManager": "pnpm@9.15.9",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
-    "test": "node --test tests/*.test.js"
+    "dev": "pnpm --filter @jelly-move/web dev",
+    "build": "pnpm --filter @jelly-move/web build",
+    "preview": "pnpm --filter @jelly-move/web preview",
+    "test": "node --test tests/*.test.js apps/web/tests/*.test.js"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.3.14",
     "vite": "^6.4.1"
   },
   "dependencies": {

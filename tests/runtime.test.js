@@ -172,7 +172,7 @@ test('a saved local activity still plays from its private calibration', async ()
     updatedAt: '2026-11-30T00:00:00.000Z',
   };
   const { template, calibration } = splitLegacyActivity(legacy);
-  assert.equal(parseTemplate(template, 'publish').ok, true);
+  assert.equal(parseTemplate(template, 'draft').ok, true);
   assert.equal(JSON.stringify(template).includes('9.87654321'), false);
   const calls = [];
   const originalFetch = globalThis.fetch;

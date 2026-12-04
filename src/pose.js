@@ -35,6 +35,7 @@ export class PoseSession {
     this.delegate = null;
     this.video = null;
     this.busy = false;
+    this.disposed = false;
     this.lastTimestamp = -1;
     this.smoother = createPoseSmoother();
   }
@@ -48,7 +49,7 @@ export class PoseSession {
   }
 
   async load() {
-    if (this.landmarker) return;
+    if (this.disposed || this.landmarker) return;
     let fileset;
     try {
       fileset = await FilesetResolver.forVisionTasks(POSE_WASM_PATH);
@@ -65,6 +66,10 @@ export class PoseSession {
         this.landmarker = null;
         throw new Error(LOAD_ERROR);
       }
+    }
+    if (this.disposed) {
+      this.landmarker?.close();
+      this.landmarker = null;
     }
   }
 
@@ -89,6 +94,7 @@ export class PoseSession {
   }
 
   async openCamera() {
+    if (this.disposed) return;
     this.releaseVideo();
     const video = document.createElement('video');
     video.muted = true;
@@ -118,6 +124,12 @@ export class PoseSession {
       video.remove();
       throw cameraError(error);
     }
+    if (this.disposed) {
+      for (const track of stream.getTracks()) track.stop();
+      video.srcObject = null;
+      video.remove();
+      return;
+    }
     this.video = video;
   }
 
@@ -145,6 +157,18 @@ export class PoseSession {
 
   releaseCamera() {
     this.releaseVideo();
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.releaseCamera();
+    try {
+      this.landmarker?.close();
+    } catch {
+      // The tracker can already be closed.
+    }
+    this.landmarker = null;
+    this.fileset = null;
   }
 
   timestamp() {

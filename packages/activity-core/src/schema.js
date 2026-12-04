@@ -47,11 +47,29 @@ const outputSchema = z.object({
   velocity: z.number().finite().min(0.05).max(0.8),
 }).strict();
 
+const COVER = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+const centroidSchema = z.object({
+  id: z.string().min(1).max(80),
+  mean: z.array(z.number().finite()).length(52),
+}).strict();
+
 const movementSchema = z.object({
   id: z.string().min(1).max(80),
   name: plain(100),
   instruction: plain(400),
   output: outputSchema.nullable(),
+}).strict();
+
+const recognitionSchema = z.object({
+  kind: z.literal('demonstration-centroid'),
+  featureVersion: z.literal(FEATURE_VERSION),
+  tracker: z.literal(TRACKER_ID),
+  strictness: z.enum(['loose', 'normal', 'strict']),
+  model: z.object({
+    maxDistance: z.number().finite().positive().max(100),
+    centroids: z.array(centroidSchema).min(2).max(16),
+  }).strict().optional(),
 }).strict();
 
 const templateSchema = z.object({
@@ -62,12 +80,7 @@ const templateSchema = z.object({
   instructions: plain(4000),
   tags: z.array(z.enum(TAGS)).max(8),
   suggestedGoals: z.array(z.enum(GOALS)).max(8),
-  recognition: z.object({
-    kind: z.literal('demonstration-centroid'),
-    featureVersion: z.literal(FEATURE_VERSION),
-    tracker: z.literal(TRACKER_ID),
-    strictness: z.enum(['loose', 'normal', 'strict']),
-  }).strict(),
+  recognition: recognitionSchema,
   trigger: z.object({
     kind: z.literal('discrete'),
     policy: z.literal('legacy-switchable'),
@@ -81,6 +94,7 @@ const templateSchema = z.object({
     volumeDb: z.number().finite().min(-45).max(-6),
   }).strict(),
   coverPreset: z.enum(COVERS),
+  cover: z.string().max(48000).optional(),
 }).strict();
 
 const sampleSchema = z.object({
@@ -214,7 +228,13 @@ function templateIssues(template, mode) {
       movement.id !== REST_MOVEMENT_ID && movement.name.trim()
     ));
     if (playable.length === 0) issues.push('Add one movement the participant can do.');
+    const model = template.recognition.model;
+    const centroidIds = new Set(model?.centroids?.map((centroid) => centroid.id) ?? []);
+    if (!model || template.movements.some((movement) => !centroidIds.has(movement.id))) {
+      issues.push('Teach the movements before sharing.');
+    }
   }
+  if (template.cover && !COVER.test(template.cover)) issues.push('Use a smaller picture.');
   return [...new Set(issues)];
 }
 

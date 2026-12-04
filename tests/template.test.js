@@ -39,9 +39,11 @@ test('a legacy activity splits into a shareable template and private captures', 
     ],
   });
   const { template, calibration, droppedSamples } = splitLegacyActivity(source, { id: 'cal-1' });
+  const drafted = parseTemplate(template, 'draft');
   const published = parseTemplate(template, 'publish');
   const stored = parseCalibration(calibration, ['rest', 'arm']);
-  assert.equal(published.ok, true, published.errors.join(' '));
+  assert.equal(drafted.ok, true, drafted.errors.join(' '));
+  assert.match(published.errors[0], /Teach the movements/);
   assert.equal(stored.ok, true, stored.errors.join(' '));
   assert.equal(droppedSamples, 2);
   assert.equal(calibration.samples.length, 1);
