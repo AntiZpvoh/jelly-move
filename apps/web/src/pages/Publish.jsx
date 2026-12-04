@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { canPlay, displayName } from '../../../../src/activity.js';
 import { createActivityStore } from '../../../../src/activity-store.js';
@@ -26,11 +26,22 @@ export function Publish() {
   const { openAuth } = useAuthDialog();
   const account = useAccount();
   const activity = store().list().find((item) => item.id === localId) ?? null;
+  const draft = account.drafts.find((item) => item.legacyId === localId || item.activityId === localId);
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState([]);
+  const [seeded, setSeeded] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (seeded || !draft?.payload) return;
+    const payload = draft.payload;
+    setDescription(typeof payload.description === 'string' ? payload.description : '');
+    const chosen = Array.isArray(payload.tags) ? payload.tags : [];
+    setTags(chosen.filter((tag) => TAGS.some(([id]) => id === tag)));
+    setSeeded(true);
+  }, [draft, seeded]);
 
   function toggleTag(id) {
     setTags((current) => (current.includes(id) ? current.filter((tag) => tag !== id) : [...current, id]));

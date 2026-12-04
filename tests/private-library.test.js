@@ -445,6 +445,8 @@ test('the owner can unpublish a shared activity and publish that draft again', a
   await asUser(db, ADA, 'select public.unpublish_activity($1::uuid)', [id]);
   const hidden = await asUser(db, BEA, `select title from public.list_public_activities('take down', 'all')`);
   assert.equal(hidden.rows.length, 0);
+  const cleared = await db.query('select current_version_id from public.activities where id = $1', [id]);
+  assert.equal(cleared.rows[0].current_version_id, null);
   const detail = await db.query(`select public.get_activity_detail($1::uuid) as detail`, [id]);
   assert.equal(detail.rows[0].detail, null);
   const still = await asUser(db, ADA, 'select distribution_state from public.list_my_drafts()');
@@ -467,7 +469,62 @@ test('the owner can unpublish a shared activity and publish that draft again', a
     'select count(*)::int as count from public.activity_versions where activity_id = $1',
     [id],
   );
-  assert.equal(versions.rows[0].count, 1);
+  assert.equal(versions.rows[0].count, 2);
+});
+
+test('publishing again shares the edited draft, including a retrained model', async () => {
+  const db = await database();
+  const created = await asUser(
+    db,
+    ADA,
+    `select public.create_draft($1::jsonb, 'create-ada-again') as result`,
+    [JSON.stringify(shareable('First pose', 'C4'))],
+  );
+  const id = created.rows[0].result.activityId;
+  const published = await asUser(
+    db,
+    ADA,
+    `select public.publish_activity($1::uuid, 1, 'CC-BY-4.0', 'publish-again-1') as result`,
+    [id],
+  );
+  await asUser(db, ADA, 'select public.unpublish_activity($1::uuid)', [id]);
+  const edited = shareable('Retrained pose', 'E4');
+  edited.recognition.model.maxDistance = 0.4;
+  edited.recognition.model.centroids[1].mean[1] = 0.2;
+  const saved = await asUser(
+    db,
+    ADA,
+    `select public.save_draft($1::uuid, $2::int, $3::jsonb) as result`,
+    [id, published.rows[0].result.draftRevision, JSON.stringify(edited)],
+  );
+  const again = await asUser(
+    db,
+    ADA,
+    `select public.publish_activity($1::uuid, $2::int, 'CC-BY-4.0', 'publish-again-2') as result`,
+    [id, saved.rows[0].result.draftRevision],
+  );
+  assert.equal(again.rows[0].result.versionNumber, 2);
+  const listed = await asUser(db, BEA, `select title from public.list_public_activities('retrained', 'all')`);
+  assert.equal(listed.rows[0].title, 'Retrained pose');
+  const match = await db.query(
+    `select (v.payload = d.payload) as same,
+            v.payload->'movements'->1->'output'->'notes'->>0 as note,
+            (v.payload->'recognition'->'model'->>'maxDistance')::float as distance
+     from public.activity_versions v
+     join public.activity_drafts d on d.activity_id = v.activity_id
+     join public.activities a on a.current_version_id = v.id
+     where v.activity_id = $1`,
+    [id],
+  );
+  assert.equal(match.rows[0].same, true);
+  assert.equal(match.rows[0].note, 'E4');
+  assert.equal(match.rows[0].distance, 0.4);
+  const first = await db.query(
+    `select payload->>'title' as title from public.activity_versions
+     where activity_id = $1 and version_number = 1`,
+    [id],
+  );
+  assert.equal(first.rows[0].title, 'First pose');
 });
 
 test('deleting an account removes that person’s drafts and published activities', async () => {
