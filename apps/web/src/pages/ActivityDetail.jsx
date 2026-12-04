@@ -9,7 +9,7 @@ import { createAudioSlot } from '../audio-slot.js';
 import { useAccount } from '../cloud/account.jsx';
 import { useAuthDialog } from '../cloud/auth-dialog.jsx';
 import { createDraftApi } from '../cloud/client.js';
-import { localActivityFromTemplate } from '../cloud/drafts.js';
+import { publishedPlayCopy } from '../cloud/drafts.js';
 import { readUsedActivity, readUsedMap, rememberUsedActivity } from '../cloud/used.js';
 import { Icon, IconButton } from '../components/Icon.jsx';
 import { PATH } from '../paths.js';
@@ -149,21 +149,17 @@ export function ActivityDetail() {
     const existing = existingId
       ? (store().list().find((item) => item.id === existingId) ?? readUsedActivity(window.localStorage, existingId))
       : null;
-    if (existing) {
-      if (!canPlay(existing)) {
-        setMessage('This activity could not be played.');
-        return;
-      }
-      navigate(PATH.play(existing.id));
-      return;
-    }
-    const activity = localActivityFromTemplate(detail.payload, crypto.randomUUID());
-    if (!activity || !canPlay(activity)) {
+    const activity = publishedPlayCopy(detail.payload, existing?.id || crypto.randomUUID(), existing);
+    const shared = publishedPlayCopy(detail.payload, activity?.id);
+    if (!activity || !shared || !canPlay(activity)) {
       setMessage('This activity could not be played.');
       return;
     }
     try {
-      rememberUsedActivity(window.localStorage, detail.activityId, activity);
+      if (existing && store().list().some((item) => item.id === existing.id)) {
+        store().save(activity);
+      }
+      rememberUsedActivity(window.localStorage, detail.activityId, shared);
       navigate(PATH.play(activity.id));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'This activity could not be opened.');

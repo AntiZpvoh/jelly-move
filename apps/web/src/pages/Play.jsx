@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { playbackDecision } from '@jelly-move/activity-runtime';
 import { canPlay, displayName } from '../../../../src/activity.js';
 import { createActivityStore } from '../../../../src/activity-store.js';
@@ -80,6 +80,7 @@ function playedName(played, drafts) {
 
 export function Play() {
   const { localId } = useParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const account = useAccount();
   const [activity, setActivity] = useState(null);
@@ -120,7 +121,7 @@ export function Play() {
     setActivity(snapshot);
     if (!canPlay(snapshot)) setBlocked('Finish this activity before playing.');
     return undefined;
-  }, [localId]);
+  }, [localId, location.key]);
 
   const title = activity ? playedName(activity, account.drafts) : '';
 

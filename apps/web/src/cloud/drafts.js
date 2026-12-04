@@ -264,3 +264,12 @@ export function localActivityFromTemplate(template, id) {
     updatedAt: new Date().toISOString(),
   };
 }
+
+export function publishedPlayCopy(template, id, previous = null) {
+  const next = localActivityFromTemplate(template, id);
+  if (!next) return null;
+  if (Array.isArray(previous?.samples) && previous.samples.length > 0) {
+    next.samples = previous.samples;
+  }
+  return next;
+}

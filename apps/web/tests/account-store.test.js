@@ -13,6 +13,7 @@ import {
   deviceDraftIds,
   libraryEntries,
   localActivityFromTemplate,
+  publishedPlayCopy,
   readAccountLinks,
   readAccountLocalIds,
   removeAccountLink,
@@ -206,6 +207,54 @@ test('using a shared activity does not add a library draft', () => {
     usedIds: usedLocalIds(storage),
   });
   assert.deepEqual(entries.map((entry) => entry.key), ['mine']);
+});
+
+test('using a shared activity again keeps the copy and takes the new model and sounds', () => {
+  const storage = memoryStorage();
+  const rest = Array.from({ length: 52 }, (_, index) => (index % 4 === 3 ? 1 : 0));
+  const raised = rest.map((value, index) => (index % 4 === 1 ? 1 : value));
+  const first = localActivityFromTemplate({
+    title: 'Shared reach',
+    movements: [
+      { id: 'rest', name: 'Rest', output: null },
+      { id: 'arm', name: 'Reach', output: { notes: ['C4'], instrument: 'guitar-acoustic', style: 'single-note' } },
+    ],
+    recognition: { model: { maxDistance: 1, centroids: [{ id: 'rest', mean: rest }, { id: 'arm', mean: raised }] } },
+  }, 'used-1');
+  rememberUsedActivity(storage, 'cloud-9', first);
+  const edited = raised.map((value, index) => (index === 1 ? 0.2 : value));
+  const next = publishedPlayCopy({
+    title: 'Shared reach',
+    movements: [
+      { id: 'rest', name: 'Rest', output: null },
+      {
+        id: 'arm',
+        name: 'Reach',
+        output: {
+          notes: ['C3', 'E3', 'G3', 'C4', 'E4'],
+          instrument: 'guitar-acoustic',
+          style: 'block-chord',
+          chord: 'C',
+        },
+      },
+    ],
+    recognition: { model: { maxDistance: 0.4, centroids: [{ id: 'rest', mean: rest }, { id: 'arm', mean: edited }] } },
+  }, 'used-1', first);
+  rememberUsedActivity(storage, 'cloud-9', next);
+  const stored = readUsedActivity(storage, 'used-1');
+  assert.equal(stored.id, 'used-1');
+  assert.deepEqual(stored.movements[1].notes, ['C3', 'E3', 'G3', 'C4', 'E4']);
+  assert.equal(stored.movements[1].sound.chord, 'C');
+  assert.equal(stored.model.maxDistance, 0.4);
+  assert.equal(stored.model.centroids[1].mean[1], 0.2);
+  assert.equal(stored.samples.length, 0);
+  assert.equal(storage.getItem(STORAGE_KEY), null);
+  assert.deepEqual(libraryEntries({
+    signedIn: false,
+    activities: [{ id: 'used-1', name: 'Shared reach' }, { id: 'mine', name: 'Mine' }],
+    drafts: [],
+    usedIds: usedLocalIds(storage),
+  }).map((entry) => entry.key), ['mine']);
 });
 
 test('a signed-in library lists each draft once', () => {
