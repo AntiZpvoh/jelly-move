@@ -609,6 +609,16 @@ dialog.notice-dialog p {
   line-height: 1.45;
 }
 
+dialog.notice-dialog .notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+dialog.notice-dialog .message {
+  margin-top: -8px;
+}
+
 dialog.notice-dialog button.notice-close {
   position: absolute;
   top: 16px;

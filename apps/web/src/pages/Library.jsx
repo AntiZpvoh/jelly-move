@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import * as Tone from 'tone';
 import { canPlay, usableCover } from '../../../../src/activity.js';
@@ -41,6 +41,57 @@ function LibraryCover({ id, src }) {
   );
 }
 
+function DeleteDraft({ card, error, busy, onCancel, onConfirm }) {
+  const dialogRef = useRef(null);
+  const closing = useRef(false);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return undefined;
+    if (card && !dialog.open) dialog.showModal();
+    if (!card && dialog.open) {
+      closing.current = true;
+      dialog.close();
+      closing.current = false;
+    }
+    return () => {
+      if (!dialog.open) return;
+      closing.current = true;
+      dialog.close();
+    };
+  }, [card]);
+
+  function dismiss() {
+    if (closing.current || busy) return;
+    onCancel();
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="notice-dialog"
+      aria-labelledby="delete-draft-title"
+      onClose={dismiss}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) dismiss();
+      }}
+    >
+      <button type="button" className="notice-close" aria-label="Close" onClick={dismiss}>
+        <Icon name="x" />
+      </button>
+      <h2 id="delete-draft-title">Delete this draft?</h2>
+      <p>{card ? `“${card.title}” will be removed from your library.` : ''}</p>
+      {error ? <p className="message" role="alert">{error}</p> : null}
+      <div className="notice-actions">
+        <IconButton className="secondary" onClick={dismiss}>Cancel</IconButton>
+        <IconButton icon="trash" className="danger" onClick={onConfirm} disabled={busy}>
+          {busy ? 'Deleting…' : 'Delete'}
+        </IconButton>
+      </div>
+    </dialog>
+  );
+}
+
 export function Library() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -51,7 +102,9 @@ export function Library() {
   const [usedIds, setUsedIds] = useState(() => usedLocalIds(window.localStorage));
   const [accountLocalIds, setAccountLocalIds] = useState(() => readAccountLocalIds(window.localStorage));
   const [message, setMessage] = useState(location.state?.message ?? '');
-  const [pendingDelete, setPendingDelete] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
 
@@ -69,7 +122,6 @@ export function Library() {
     setActivities(store().list());
     setUsedIds(usedLocalIds(window.localStorage));
     setAccountLocalIds(readAccountLocalIds(window.localStorage));
-    setPendingDelete(null);
     if (text !== undefined) setMessage(text);
   }
 
@@ -97,15 +149,40 @@ export function Library() {
     }
   }
 
-  async function removeDraft(draft, localId) {
-    setPendingDelete(null);
-    const result = await account.deleteDraft(draft.activityId);
-    if (result.ok && localId) {
-      store().remove(localId);
-      forgetAccountLocalId(window.localStorage, localId);
-      forgetAccountLocalId(window.localStorage, draft.legacyId);
+  function dropLocal(card) {
+    const ids = [card.localId, card.activity?.id, card.draft?.legacyId, card.draft?.activityId];
+    for (const id of ids) {
+      if (!id) continue;
+      try {
+        store().remove(id);
+      } catch {
+        // A full device store should not keep the card after the account draft is gone.
+      }
+      forgetAccountLocalId(window.localStorage, id);
     }
-    refresh(result.message);
+  }
+
+  async function confirmDelete() {
+    const card = deleteTarget;
+    if (!card || deleting) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      if (card.draft) {
+        const result = await account.deleteDraft(card.draft.activityId);
+        if (!result.ok) {
+          setDeleteError(result.message);
+          return;
+        }
+      }
+      dropLocal(card);
+      setDeleteTarget(null);
+      refresh('Deleted.');
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'This draft could not be deleted.');
+    } finally {
+      setDeleting(false);
+    }
   }
 
   async function unpublish(draft) {
@@ -220,6 +297,17 @@ export function Library() {
           openAuth();
         }}
       />
+      <DeleteDraft
+        card={deleteTarget}
+        error={deleteError}
+        busy={deleting}
+        onCancel={() => {
+          if (deleting) return;
+          setDeleteTarget(null);
+          setDeleteError('');
+        }}
+        onConfirm={confirmDelete}
+      />
       <label className="search-field">
         <Icon name="search" />
         <span className="visually-hidden">Search activities</span>
@@ -282,20 +370,11 @@ export function Library() {
                       icon="trash"
                       className="danger"
                       onClick={() => {
-                        if (pendingDelete !== card.key) {
-                          setPendingDelete(card.key);
-                          return;
-                        }
-                        if (card.draft) {
-                          removeDraft(card.draft, card.localId);
-                          return;
-                        }
-                        store().remove(card.activity.id);
-                        forgetAccountLocalId(window.localStorage, card.activity.id);
-                        refresh('Deleted.');
+                        setDeleteError('');
+                        setDeleteTarget(card);
                       }}
                     >
-                      {pendingDelete === card.key ? 'Delete?' : 'Delete'}
+                      Delete
                     </IconButton>
                   </div>
                 </div>
