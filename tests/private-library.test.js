@@ -653,3 +653,84 @@ test('a Google account name is stored on the profile', async () => {
   const refused = await db.query('select display_name from public.profiles where id = $1', [link]);
   assert.equal(refused.rows[0].display_name, 'Member');
 });
+
+test('another account can save more than one private copy and cannot publish it', async () => {
+  const db = await database();
+  const created = await asUser(
+    db,
+    ADA,
+    `select public.create_draft($1::jsonb, 'create-ada-copy') as result`,
+    [JSON.stringify(shareable('Gentle reaching'))],
+  );
+  const id = created.rows[0].result.activityId;
+  const coverPath = `${id}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp`;
+  await asUser(
+    db,
+    ADA,
+    `select public.publish_activity($1::uuid, 1, 'CC-BY-4.0', 'publish-ada-copy', $2)`,
+    [id, coverPath],
+  );
+
+  const adaDetail = await asUser(db, ADA, `select public.get_activity_detail($1::uuid) as detail`, [id]);
+  assert.equal(adaDetail.rows[0].detail.owned, true);
+  const beaDetail = await asUser(db, BEA, `select public.get_activity_detail($1::uuid) as detail`, [id]);
+  assert.equal(beaDetail.rows[0].detail.owned, false);
+
+  const ownerCopy = await fails(() => asUser(
+    db,
+    ADA,
+    `select public.copy_public_activity($1::uuid, 'ada-copy-1', 'copy-ada-1')`,
+    [id],
+  ));
+  assert.match(ownerCopy.message, /already in your library/);
+
+  const first = await asUser(
+    db,
+    BEA,
+    `select public.copy_public_activity($1::uuid, 'bea-copy-1', 'copy-bea-1') as result`,
+    [id],
+  );
+  const again = await asUser(
+    db,
+    BEA,
+    `select public.copy_public_activity($1::uuid, 'bea-copy-1', 'copy-bea-1') as result`,
+    [id],
+  );
+  assert.equal(again.rows[0].result.activityId, first.rows[0].result.activityId);
+  const second = await asUser(
+    db,
+    BEA,
+    `select public.copy_public_activity($1::uuid, 'bea-copy-2', 'copy-bea-2') as result`,
+    [id],
+  );
+  assert.notEqual(second.rows[0].result.activityId, first.rows[0].result.activityId);
+
+  const listed = await asUser(db, BEA, 'select activity_id, copied, legacy_id, payload::text as payload from public.list_my_drafts()');
+  assert.equal(listed.rows.length, 2);
+  assert.equal(listed.rows.every((row) => row.copied === true), true);
+  assert.equal(listed.rows.some((row) => row.legacy_id === 'bea-copy-1'), true);
+  assert.equal(listed.rows.every((row) => row.payload.includes('"samples"') === false), true);
+  assert.equal(listed.rows.every((row) => row.payload.includes('maxDistance')), true);
+  assert.equal(listed.rows.every((row) => row.payload.includes('data:image') === false), true);
+
+  const hidden = await fails(() => asUser(
+    db,
+    BEA,
+    `select public.copy_public_activity('99999999-9999-4999-8999-999999999999'::uuid, 'bea-copy-3', 'copy-bea-3')`,
+  ));
+  assert.match(hidden.message, /could not be found/);
+
+  const published = await fails(() => asUser(
+    db,
+    BEA,
+    `select public.publish_activity($1::uuid, 1, 'CC-BY-4.0', 'publish-bea-copy')`,
+    [first.rows[0].result.activityId],
+  ));
+  assert.match(published.message, /stays in your library/);
+
+  await asUser(db, BEA, 'select public.delete_draft($1::uuid)', [first.rows[0].result.activityId]);
+  const remaining = await asUser(db, BEA, 'select activity_id from public.list_my_drafts()');
+  assert.deepEqual(remaining.rows.map((row) => row.activity_id), [second.rows[0].result.activityId]);
+  const stillPublic = await asUser(db, BEA, `select public.get_activity_detail($1::uuid) as detail`, [id]);
+  assert.equal(stillPublic.rows[0].detail.activityId, id);
+});

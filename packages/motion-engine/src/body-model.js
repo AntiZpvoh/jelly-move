@@ -180,6 +180,144 @@ export function buildModel(samples, movements) {
   };
 }
 
+function blendedMean(priorMean, rows, weight) {
+  const length = priorMean?.length ?? rows[0].vector.length;
+  const mean = Array(length).fill(0);
+  const counts = Array(length / STRIDE).fill(0);
+  if (priorMean) {
+    for (let part = 0; part < counts.length; part += 1) {
+      const offset = part * STRIDE;
+      if (priorMean[offset + 3] !== 1) continue;
+      counts[part] = weight;
+      mean[offset] = priorMean[offset] * weight;
+      mean[offset + 1] = priorMean[offset + 1] * weight;
+      mean[offset + 2] = priorMean[offset + 2] * weight;
+    }
+  }
+  for (const row of rows) {
+    for (let part = 0; part < counts.length; part += 1) {
+      const offset = part * STRIDE;
+      if (row.vector[offset + 3] !== 1) continue;
+      counts[part] += 1;
+      mean[offset] += row.vector[offset];
+      mean[offset + 1] += row.vector[offset + 1];
+      mean[offset + 2] += row.vector[offset + 2];
+    }
+  }
+  const total = weight + rows.length;
+  for (let part = 0; part < counts.length; part += 1) {
+    const offset = part * STRIDE;
+    if (counts[part] * 2 < total) continue;
+    mean[offset] /= counts[part];
+    mean[offset + 1] /= counts[part];
+    mean[offset + 2] /= counts[part];
+    mean[offset + 3] = 1;
+  }
+  return mean;
+}
+
+function separationError(samples, centroids, movements) {
+  const misses = [];
+  let unseen = 0;
+  let spread = 0;
+  for (const sample of samples) {
+    const ranked = nearestCentroids(sample.vector, centroids);
+    const best = ranked.find((item) => Number.isFinite(item.distance));
+    if (!best) {
+      unseen += 1;
+      continue;
+    }
+    const tied = ranked.filter((item) => (
+      Number.isFinite(item.distance) && Math.abs(item.distance - best.distance) < 1e-6
+    ));
+    const own = ranked.find((item) => item.id === sample.movementId);
+    spread = Math.max(spread, Number.isFinite(own?.distance) ? own.distance : 0);
+    if (tied.length !== 1 || tied[0].id !== sample.movementId) {
+      misses.push({ expected: sample.movementId, got: tied[0]?.id ?? null });
+    }
+  }
+  if (samples.length > 0 && unseen > samples.length * 0.2) {
+    return {
+      spread,
+      error: 'The camera did not see enough of the body. Sit in the middle and capture each movement again.',
+    };
+  }
+  if (samples.length > 0 && misses.length > samples.length * 0.2) {
+    const pair = mostConfused(misses);
+    const left = movements.find((movement) => movement.id === pair?.expected)?.name ?? 'one movement';
+    const right = movements.find((movement) => movement.id === pair?.got)?.name ?? 'another movement';
+    return {
+      spread,
+      error: `“${left}” and “${right}” look too alike. Make them more different, then capture each again.`,
+    };
+  }
+  return { spread, error: '' };
+}
+
+export function refineModel(prior, samples, movements) {
+  const base = usableModel(prior);
+  if (!base) return buildModel(samples, movements);
+  const named = movements.filter((movement) => movement.name.trim());
+  if (named.length < 2) {
+    return { ok: false, errors: ['Add at least one movement to teach alongside rest.'], model: null };
+  }
+  const priorById = new Map(base.centroids.map((centroid) => [centroid.id, centroid]));
+  const usable = (Array.isArray(samples) ? samples : []).filter((sample) => (
+    sample?.vector?.length === VECTOR_LENGTH
+    && named.some((movement) => movement.id === sample.movementId)
+  ));
+  const centroids = [];
+  for (const movement of named) {
+    const previous = priorById.get(movement.id);
+    const rows = usable.filter((sample) => sample.movementId === movement.id);
+    if (previous) {
+      centroids.push({
+        id: movement.id,
+        mean: blendedMean(previous.mean, rows, MIN_SAMPLES),
+      });
+    } else if (rows.length >= MIN_SAMPLES) {
+      centroids.push({ id: movement.id, mean: blendedMean(null, rows, 0) });
+    }
+  }
+  if (centroids.length < 2) {
+    return { ok: false, errors: ['Add at least one movement to teach alongside rest.'], model: null };
+  }
+  const included = new Set(centroids.map((centroid) => centroid.id));
+  const checks = usable
+    .filter((sample) => included.has(sample.movementId))
+    .map((sample) => ({ movementId: sample.movementId, vector: sample.vector }));
+  for (const centroid of centroids) {
+    const previous = priorById.get(centroid.id);
+    if (!previous) continue;
+    checks.push({ movementId: centroid.id, vector: previous.mean });
+  }
+  const separated = separationError(checks, centroids, named);
+  if (separated.error) return { ok: false, errors: [separated.error], model: null };
+  return {
+    ok: true,
+    errors: [],
+    model: {
+      centroids,
+      maxDistance: Math.max(base.maxDistance, DISTANCE_FLOOR, separated.spread * 3),
+    },
+  };
+}
+
+export function activeModel(activity) {
+  const samples = Array.isArray(activity?.samples) ? activity.samples : [];
+  const movements = Array.isArray(activity?.movements) ? activity.movements : [];
+  if (usableModel(activity?.priorModel)) {
+    const refined = refineModel(activity.priorModel, samples, movements);
+    if (refined.model) return refined;
+    const kept = usableModel(activity.model) ?? usableModel(activity.priorModel);
+    return { ok: Boolean(kept), errors: refined.errors, model: kept };
+  }
+  const learned = buildModel(samples, movements);
+  if (learned.model) return learned;
+  const kept = usableModel(activity?.model);
+  return { ok: Boolean(kept), errors: learned.errors, model: kept };
+}
+
 function mostConfused(misses) {
   const counts = new Map();
   for (const miss of misses) {

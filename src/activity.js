@@ -48,6 +48,7 @@ export function createActivity(overrides = {}) {
     volumeDb: overrides.volumeDb ?? musicConfig.volumeDb,
     cover: usableCover(overrides.cover),
     model: usableModel(overrides.model),
+    ...(usableModel(overrides.priorModel) ? { priorModel: usableModel(overrides.priorModel) } : {}),
     updatedAt: overrides.updatedAt ?? new Date().toISOString(),
   };
 }

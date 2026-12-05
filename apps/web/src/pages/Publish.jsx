@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { canPlay, displayName } from '../../../../src/activity.js';
+import { usableModel } from '../../../../src/body-model.js';
 import { createActivityStore } from '../../../../src/activity-store.js';
 import { useAccount, useDraftLibrary } from '../cloud/account.jsx';
 import { useAuthDialog } from '../cloud/auth-dialog.jsx';
@@ -66,7 +67,8 @@ export function Publish() {
   if (!activity) {
     return <Screen title="Share this activity"><p className="hint">This activity could not be found.</p></Screen>;
   }
-  const shareable = canPlay(activity);
+  const copied = Boolean(draft?.copied) || Boolean(usableModel(activity?.priorModel));
+  const shareable = canPlay(activity) && !copied;
 
   return (
     <Screen
@@ -88,7 +90,10 @@ export function Publish() {
           onSignIn={openAuth}
         />
       ) : null}
-      {account.user && !shareable ? (
+      {account.user && copied ? (
+        <p>This copy stays in your library.</p>
+      ) : null}
+      {account.user && !shareable && !copied ? (
         <>
           <p>Teach this activity on this device before sharing it. The trained poses are what another person plays.</p>
           <IconButton icon="pencil" onClick={() => navigate(PATH.studio(activity.id, 'camera'))}>Continue teaching</IconButton>

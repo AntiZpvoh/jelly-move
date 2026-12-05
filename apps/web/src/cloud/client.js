@@ -66,6 +66,13 @@ export function createDraftApi(env = import.meta.env) {
         idempotency_key: idempotencyKey,
       });
     },
+    copyPublicActivity(activityId, legacyId, idempotencyKey) {
+      return call(env, 'copy_public_activity', {
+        activity_id: activityId,
+        legacy_id: legacyId,
+        idempotency_key: idempotencyKey,
+      });
+    },
     saveDraft(activityId, expectedDraftRevision, payload) {
       return call(env, 'save_draft', {
         activity_id: activityId,

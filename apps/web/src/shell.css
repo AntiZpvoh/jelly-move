@@ -1034,8 +1034,13 @@ button.shared-close:focus-visible {
 .shared-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   margin-top: 28px;
+}
+
+.shared-keep {
+  min-height: 52px;
 }
 
 .shared-use {

@@ -19,6 +19,7 @@ import {
   featuresFromPose,
   MIN_SAMPLES,
   poseDistance,
+  refineModel,
 } from '../src/body-model.js';
 
 function pose(points) {
@@ -253,6 +254,95 @@ test('an older activity keeps its name and notes and drops outdated samples', ()
   assert.equal(migrated.strictness, 'loose');
   assert.deepEqual(migrated.samples, []);
   assert.match(fresh.getItem('jelly-move.activities.v2'), /Raise your hand/);
+});
+
+function filled(x, y = 0) {
+  const vector = [];
+  for (let part = 0; part < 13; part += 1) vector.push(x, y, 0, 1);
+  return vector;
+}
+
+test('extra captures move a shared pose and stay distinguishable', () => {
+  const rest = filled(0);
+  const raised = filled(0, 1);
+  const prior = {
+    maxDistance: 2,
+    centroids: [
+      { id: 'rest', mean: rest },
+      { id: 'arm', mean: raised },
+    ],
+  };
+  const movements = [
+    { id: 'rest', name: 'Rest' },
+    { id: 'arm', name: 'Raise right hand' },
+  ];
+  const kept = refineModel(prior, [], movements);
+  assert.equal(kept.ok, true);
+  assert.equal(kept.model.maxDistance, 2);
+  assert.equal(kept.model.centroids[1].mean[1], 1);
+
+  const shifted = filled(0, 0.91);
+  const refined = refineModel(prior, [{ movementId: 'arm', vector: shifted }], movements);
+  assert.equal(refined.ok, true, refined.errors.join(' '));
+  assert.ok(Math.abs(refined.model.centroids[1].mean[1] - ((8 + 0.91) / 9)) < 1e-9);
+  assert.equal(refined.model.centroids[0].mean[1], 0);
+  assert.equal(refined.model.maxDistance, 2);
+  assert.equal(acceptedPose(raised, refined.model, 'normal').id, 'arm');
+
+  const alike = refineModel(prior, Array.from({ length: 8 }, () => ({
+    movementId: 'arm',
+    vector: rest,
+  })), movements);
+  assert.equal(alike.ok, false);
+  assert.match(alike.errors[0], /too alike/);
+
+  const partial = refineModel(prior, Array.from({ length: 7 }, () => ({
+    movementId: 'wave',
+    vector: filled(1, 0),
+  })), [
+    ...movements,
+    { id: 'wave', name: 'Wave' },
+  ]);
+  assert.equal(partial.ok, true, partial.errors.join(' '));
+  assert.deepEqual(partial.model.centroids.map((centroid) => centroid.id), ['rest', 'arm']);
+
+  const joined = refineModel(prior, Array.from({ length: 8 }, () => ({
+    movementId: 'wave',
+    vector: filled(1, 0),
+  })), [
+    ...movements,
+    { id: 'wave', name: 'Wave' },
+  ]);
+  assert.equal(joined.ok, true, joined.errors.join(' '));
+  assert.deepEqual(joined.model.centroids.map((centroid) => centroid.id), ['rest', 'arm', 'wave']);
+});
+
+test('a saved copy keeps its shared pose on this device', () => {
+  const rest = filled(0);
+  const raised = filled(0, 1);
+  const prior = {
+    maxDistance: 1,
+    centroids: [
+      { id: 'rest', mean: rest },
+      { id: 'arm', mean: raised },
+    ],
+  };
+  const storage = memoryStorage();
+  const store = createActivityStore(storage);
+  const created = store.create();
+  const saved = store.save({
+    ...created,
+    name: 'Copy',
+    movements: [
+      { id: 'rest', name: 'Rest', notes: [] },
+      { id: 'arm', name: 'Reach', notes: ['C4'] },
+    ],
+    model: prior,
+    priorModel: prior,
+  });
+  assert.equal(saved.priorModel.centroids[1].mean[1], 1);
+  assert.equal(store.list()[0].priorModel.maxDistance, 1);
+  assert.notEqual(saved.priorModel, saved.model);
 });
 
 test('a cover picture stays on the device activity and a link or oversized picture is dropped', () => {

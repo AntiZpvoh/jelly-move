@@ -7,9 +7,8 @@ import {
   ACCEPTANCE,
   REST_ID,
   acceptedPose,
-  buildModel,
+  activeModel,
   featuresFromPose,
-  usableModel,
 } from '../../../../src/body-model.js';
 import { playbackOptions } from '../../../../src/audio.js';
 import { musicConfig, triggerConfig } from '../../../../src/config.js';
@@ -153,8 +152,8 @@ export function Play() {
 
   useEffect(() => {
     if (!activity || blocked) return undefined;
-    const learned = buildModel(activity.samples, activity.movements);
-    const model = learned.model ?? usableModel(activity.model);
+    const learned = activeModel(activity);
+    const model = learned.model;
     if (!model) {
       setBlocked('Finish this activity before playing.');
       return undefined;

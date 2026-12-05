@@ -1,7 +1,7 @@
 import { parseTemplate, splitLegacyActivity } from '@jelly-move/activity-core';
 import { soundFromOutput } from '../../../../src/audio.js';
 import { usableCover } from '../../../../src/activity.js';
-import { buildModel, portableModel } from '../../../../src/body-model.js';
+import { buildModel, portableModel, refineModel, usableModel } from '../../../../src/body-model.js';
 
 export const ACCOUNT_PREFIX = 'jelly-move.account.v1.';
 export const ACCOUNT_LOCAL_KEY = 'jelly-move.account-local.v1';
@@ -54,8 +54,15 @@ export function cloudConfig(env) {
 }
 
 function sharedFields(activity) {
-  const learned = buildModel(activity?.samples ?? [], activity?.movements ?? []);
-  const model = learned.ok ? portableModel(learned.model) : null;
+  const prior = usableModel(activity?.priorModel);
+  let model = null;
+  if (prior) {
+    const refined = refineModel(prior, activity?.samples ?? [], activity?.movements ?? []);
+    model = portableModel(refined.ok ? refined.model : activity?.model) ?? portableModel(prior);
+  } else {
+    const learned = buildModel(activity?.samples ?? [], activity?.movements ?? []);
+    model = learned.ok ? portableModel(learned.model) : null;
+  }
   const cover = usableCover(activity?.cover);
   return {
     ...(cover ? { cover } : {}),
@@ -63,12 +70,18 @@ function sharedFields(activity) {
   };
 }
 
-export function importBody(activity) {
+export function importBody(activity, basePayload = null) {
   const { template } = splitLegacyActivity(activity);
   const shared = sharedFields(activity);
+  const base = basePayload && typeof basePayload === 'object' ? basePayload : {};
+  const cover = shared.cover || (typeof base.cover === 'string' ? base.cover : '');
   const parsed = parseTemplate({
     ...template,
-    ...(shared.cover ? { cover: shared.cover } : {}),
+    ...(typeof base.description === 'string' ? { description: base.description } : {}),
+    ...(typeof base.instructions === 'string' ? { instructions: base.instructions } : {}),
+    ...(Array.isArray(base.tags) ? { tags: base.tags } : {}),
+    ...(Array.isArray(base.suggestedGoals) ? { suggestedGoals: base.suggestedGoals } : {}),
+    ...(cover ? { cover } : {}),
     recognition: {
       ...template.recognition,
       ...(shared.recognitionModel ? { model: shared.recognitionModel } : {}),
@@ -175,6 +188,7 @@ export function mapDraft(row) {
     legacyId: row.legacy_id ?? null,
     payload: row.payload ?? null,
     published: row.distribution_state === 'public',
+    copied: row.copied === true,
   };
 }
 

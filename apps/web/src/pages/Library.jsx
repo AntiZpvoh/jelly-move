@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import * as Tone from 'tone';
 import { canPlay, usableCover } from '../../../../src/activity.js';
 import { createActivityStore } from '../../../../src/activity-store.js';
-import { REST_ID } from '../../../../src/body-model.js';
+import { REST_ID, usableModel } from '../../../../src/body-model.js';
 import { useAccount, useDraftLibrary } from '../cloud/account.jsx';
 import { currentActivityName, forgetAccountLocalId, libraryEntries, localActivityFromTemplate, readAccountLocalIds } from '../cloud/drafts.js';
 import { usedLocalIds } from '../cloud/used.js';
@@ -132,6 +132,7 @@ export function Library() {
     if (existing) return existing;
     const activity = localActivityFromTemplate(draft.payload, localId);
     if (!activity) return null;
+    if (draft.copied && activity.model) activity.priorModel = activity.model;
     const saved = store().remember(activity);
     setActivities(store().list());
     return saved;
@@ -218,6 +219,7 @@ export function Library() {
           ? 'Ready to play the trained poses.'
           : 'Teach the movements before playing.'),
       ready,
+      copied: Boolean(entry.draft?.copied) || Boolean(usableModel(entry.activity?.priorModel)),
       localId: entry.activity?.id ?? null,
       cover: usableCover(entry.activity?.cover) || usableCover(entry.draft?.payload?.cover),
     };
@@ -354,7 +356,7 @@ export function Library() {
                     {card.ready ? (
                       <IconButton icon="play" onClick={() => playCard(card)}>Play</IconButton>
                     ) : null}
-                    {card.ready && !card.published ? (
+                    {card.ready && !card.published && !card.copied ? (
                       <IconButton icon="share" className="secondary" onClick={() => publishCard(card)}>Publish</IconButton>
                     ) : null}
                     {card.published ? (

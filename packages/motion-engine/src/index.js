@@ -7,11 +7,13 @@ export {
   REST_ID,
   VECTOR_LENGTH,
   acceptedPose,
+  activeModel,
   buildModel,
   classifyPose,
   featuresFromPose,
   portableModel,
   poseDistance,
+  refineModel,
   usableModel,
 } from './body-model.js';
 export { POSE_CONNECTIONS, adaptFrame } from './pose-frame.js';

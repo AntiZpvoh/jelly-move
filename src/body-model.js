@@ -7,10 +7,12 @@ export {
   REST_ID,
   VECTOR_LENGTH,
   acceptedPose,
+  activeModel,
   buildModel,
   classifyPose,
   featuresFromPose,
   portableModel,
   poseDistance,
+  refineModel,
   usableModel,
 } from '@jelly-move/motion-engine';

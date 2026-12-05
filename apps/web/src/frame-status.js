@@ -1,5 +1,5 @@
 import { activityIssues, canPlay } from '../../../src/activity.js';
-import { buildModel, usableModel } from '../../../src/body-model.js';
+import { activeModel, buildModel, refineModel, usableModel } from '../../../src/body-model.js';
 
 export const CAMERA_READY = 'Each movement is captured. Press Capture to add more, or Redo to record one again.';
 
@@ -66,13 +66,8 @@ export function playView({ vector, outcome, decision, notes }) {
 }
 
 export function tryPrompt(activity) {
-  const learned = buildModel(activity.samples, activity.movements);
-  if (usableModel(activity.model) && !learned.ok) {
-    const issue = activityIssues(activity)[0];
-    if (issue) return { text: issue, tone: 'wait' };
-    return { text: 'Return to rest, then press Try.', tone: 'ready' };
-  }
-  if (!learned.ok) {
+  const learned = activeModel(activity);
+  if (!learned.model) {
     return { text: learned.errors[0] || 'Teach the movements first.', tone: 'wait' };
   }
   const issue = activityIssues(activity)[0];
@@ -89,6 +84,14 @@ export function cameraStatus(activity, capture, restId) {
     movement.id !== restId && !movement.name.trim()
   ));
   if (needsName) return { text: 'Name this movement first.', tone: 'wait' };
+  if (usableModel(activity.priorModel)) {
+    const refined = refineModel(activity.priorModel, activity.samples, activity.movements);
+    if (!refined.ok) return { text: refined.errors[0] || 'Show each movement to the camera.', tone: 'wait' };
+    return {
+      text: 'These movements are already learned. Show one again so it is recognized more clearly.',
+      tone: 'ready',
+    };
+  }
   const learned = buildModel(activity.samples, activity.movements);
   if (learned.ok) return { text: CAMERA_READY, tone: 'ready' };
   return { text: learned.errors[0] || 'Show each movement to the camera.', tone: 'wait' };

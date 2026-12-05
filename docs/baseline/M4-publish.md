@@ -1,6 +1,6 @@
 # M4 Publish and Explore
 
-A person can publish an activity after teaching it on this device. Explore lists that public version, including its cover. Someone else can open it and play the trained poses without teaching them again (`docs/adr/0008-shared-model.md`). That playable copy is not added to My Library (`docs/adr/0010-use-without-draft.md`).
+A person can publish an activity after teaching it on this device. Explore lists that public version, including its cover. Someone else can open it and play the trained poses without teaching them again (`docs/adr/0008-shared-model.md`). That playable copy is not added to My Library (`docs/adr/0010-use-without-draft.md`). The same person can save the published activity into My Library as their own draft, more than once. That draft can be edited and taught further on this device, and it cannot be published (`docs/adr/0018-private-copy.md`).
 
 | Route | Screen |
 |---|---|
@@ -19,4 +19,4 @@ supabase db push
 
 ## Checks
 
-`pnpm test` covers two accounts, an incomplete draft, a stale revision, an immutable version, public listing, a private activity staying out of Explore, and bookmarks. The browser check covers Explore and the publish review when the device activity is ready. A live two-account publish needs a configured project and was not run here.
+`pnpm test` covers two accounts, an incomplete draft, a stale revision, an immutable version, public listing, a private activity staying out of Explore, bookmarks, and a private copy that another account can save more than once and cannot publish. The browser check covers Explore and the publish review when the device activity is ready. A live two-account publish needs a configured project and was not run here.

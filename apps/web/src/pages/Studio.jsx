@@ -15,14 +15,17 @@ import {
   MIN_SAMPLES,
   REST_ID,
   acceptedPose,
+  activeModel,
   buildModel,
   featuresFromPose,
+  refineModel,
   usableModel,
 } from '../../../../src/body-model.js';
 import { playbackOptions } from '../../../../src/audio.js';
 import { triggerConfig } from '../../../../src/config.js';
 import { paintPreview, PoseSession } from '../../../../src/pose.js';
 import { createTrigger } from '../../../../src/trigger.js';
+import { useAccount } from '../cloud/account.jsx';
 import { createAudioSlot } from '../audio-slot.js';
 import { prepareCoverFile } from '../cover.js';
 import { IconButton } from '../components/Icon.jsx';
@@ -64,6 +67,7 @@ function triggerFor(activity) {
 export function Studio() {
   const { id, step } = useParams();
   const navigate = useNavigate();
+  const account = useAccount();
   const [activity, setActivity] = useState(null);
   const [message, setMessage] = useState('');
   const [capture, setCapture] = useState(null);
@@ -89,6 +93,18 @@ export function Studio() {
   const lastSampleAt = useRef(0);
   const focusMovement = useRef(false);
   const coverInput = useRef(null);
+  const saveCopyRef = useRef(() => Promise.resolve(null));
+  const cloudChain = useRef(Promise.resolve());
+  saveCopyRef.current = (snapshot) => {
+    if (!usableModel(snapshot?.priorModel) || !account.user) return Promise.resolve(null);
+    return account.saveDeviceActivity(snapshot);
+  };
+
+  function queueCloudSave(snapshot) {
+    const run = cloudChain.current.catch(() => null).then(() => saveCopyRef.current(snapshot));
+    cloudChain.current = run;
+    return run;
+  }
 
   stepRef.current = step;
   captureRef.current = capture;
@@ -111,6 +127,7 @@ export function Studio() {
       } catch {
         // A full browser store is reported while the page is still open.
       }
+      queueCloudSave(current);
     };
   }, [id, navigate]);
 
@@ -331,10 +348,15 @@ export function Studio() {
   function finishCapture(name) {
     modeRef.current = 'preview';
     cancelCapture();
-    const learned = buildModel(activityRef.current.samples, activityRef.current.movements);
+    const current = activityRef.current;
+    const learned = usableModel(current.priorModel)
+      ? refineModel(current.priorModel, current.samples, current.movements)
+      : buildModel(current.samples, current.movements);
+    const next = learned.model ? { ...current, model: learned.model } : current;
     try {
-      const saved = deviceStore().save(activityRef.current);
+      const saved = deviceStore().save(next);
       commit(saved);
+      if (learned.model && usableModel(saved.priorModel)) queueCloudSave(saved);
       setMessage(savedCaptureMessage(name, learned));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'This could not be saved.');
@@ -430,12 +452,18 @@ export function Studio() {
 
   function redo(movementId) {
     if (captureRef.current?.id === movementId) cancelCapture();
-    const next = {
-      ...activityRef.current,
-      samples: activityRef.current.samples.filter((sample) => sample.movementId !== movementId),
-    };
+    const current = activityRef.current;
+    const samples = current.samples.filter((sample) => sample.movementId !== movementId);
+    let next = { ...current, samples };
+    if (usableModel(current.priorModel)) {
+      const refined = refineModel(current.priorModel, samples, current.movements);
+      if (refined.model) next = { ...next, model: refined.model };
+    }
     commit(next);
-    setMessage('This movement’s recording was cleared. You can capture it again.');
+    if (usableModel(next.priorModel)) queueCloudSave(next);
+    setMessage(usableModel(current.priorModel)
+      ? 'This movement’s extra captures were cleared.'
+      : 'This movement’s recording was cleared. You can capture it again.');
   }
 
   function go(target) {
@@ -480,8 +508,8 @@ export function Studio() {
 
   async function startTry() {
     const current = activityRef.current;
-    const learned = buildModel(current.samples, current.movements);
-    const model = learned.model ?? usableModel(current.model);
+    const learned = activeModel(current);
+    const model = learned.model;
     if (!model) {
       setTryText(learned.errors[0] || 'Teach the movements first.');
       setTryTone('wait');
@@ -682,12 +710,17 @@ export function Studio() {
                 <ul id="teach-list" className="movement-list">
                   {activity.movements.map((movement) => {
                     const have = activity.samples.filter((sample) => sample.movementId === movement.id).length;
+                    const shared = Boolean(usableModel(activity.priorModel)?.centroids.some((item) => item.id === movement.id));
                     const live = capture?.id === movement.id;
                     return (
                       <li className={live ? 'movement-row is-recording' : 'movement-row'} key={movement.id}>
                         <strong>{movement.id === REST_ID ? 'Rest' : (movement.name.trim() || 'Unnamed movement')}</strong>
                         <div className="teach-actions">
-                          <span className="hint">{captureLabel(have, MIN_SAMPLES)}</span>
+                          <span className="hint">
+                            {shared
+                              ? (have > 0 ? `Captured ${have} more` : 'Already learned')
+                              : captureLabel(have, MIN_SAMPLES)}
+                          </span>
                           <IconButton icon={live ? 'stop' : 'record'} onClick={() => startCapture(movement.id)}>
                             {live ? 'Stop' : (have >= MIN_SAMPLES ? 'Capture more' : 'Capture')}
                           </IconButton>

@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { canPlay, coverSrc } from '../../../../src/activity.js';
+import { canPlay, coverSrc, usableCover } from '../../../../src/activity.js';
 import { createActivityStore } from '../../../../src/activity-store.js';
-import { REST_ID } from '../../../../src/body-model.js';
+import { REST_ID, usableModel } from '../../../../src/body-model.js';
 import { playbackOptions } from '../../../../src/audio.js';
 import { musicConfig } from '../../../../src/config.js';
 import { createAudioSlot } from '../audio-slot.js';
 import { useAccount } from '../cloud/account.jsx';
 import { useAuthDialog } from '../cloud/auth-dialog.jsx';
 import { createDraftApi } from '../cloud/client.js';
-import { cloudConfig } from '../cloud/drafts.js';
-import { publishedPlayCopy } from '../cloud/drafts.js';
+import { cloudConfig, importBody, localActivityFromTemplate, publishedPlayCopy, writeAccountLink } from '../cloud/drafts.js';
 import { readUsedActivity, readUsedMap, rememberUsedActivity } from '../cloud/used.js';
 import { Icon, IconButton } from '../components/Icon.jsx';
 import { PATH } from '../paths.js';
@@ -54,6 +53,8 @@ export function ActivityDetail() {
   const [status, setStatus] = useState('Loading this activity.');
   const [message, setMessage] = useState(location.state?.message ?? '');
   const [saved, setSaved] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const cloud = cloudConfig(import.meta.env);
 
   useEffect(() => {
     leaving.current = false;
@@ -176,6 +177,78 @@ export function ActivityDetail() {
     }
   }
 
+  async function coverFromPath(path) {
+    const src = coverSrc(path, cloud.ok ? cloud.url : '');
+    if (!src || src.startsWith('data:')) return src;
+    try {
+      const response = await fetch(src);
+      if (!response.ok) return '';
+      const blob = await response.blob();
+      if (!/^image\/(jpeg|png|webp)$/.test(blob.type)) return '';
+      const dataUrl = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(blob);
+      });
+      return dataUrl;
+    } catch {
+      return '';
+    }
+  }
+
+  async function saveCopy() {
+    if (!detail?.payload || copying || detail.owned) return;
+    if (!account.configured) {
+      setMessage('Cloud saving is not set up on this copy.');
+      return;
+    }
+    if (!account.user) {
+      openAuth();
+      return;
+    }
+    setCopying(true);
+    setMessage('');
+    const localId = crypto.randomUUID();
+    try {
+      const copied = await api.copyPublicActivity(detail.activityId, localId, crypto.randomUUID());
+      const cover = usableCover(await coverFromPath(detail.coverPath));
+      const made = localActivityFromTemplate({
+        ...detail.payload,
+        ...(cover ? { cover } : {}),
+      }, localId);
+      const model = usableModel(made?.model);
+      if (!made || !model) {
+        setMessage('This activity could not be saved.');
+        return;
+      }
+      const activity = { ...made, model, priorModel: model };
+      store().remember(activity);
+      writeAccountLink(window.localStorage, account.user.id, {
+        legacyId: localId,
+        activityId: copied.activityId,
+        draftRevision: copied.draftRevision,
+      });
+      if (cover) {
+        const body = importBody(activity, detail.payload);
+        if (body.ok) {
+          const savedDraft = await api.saveDraft(copied.activityId, copied.draftRevision, body.payload);
+          writeAccountLink(window.localStorage, account.user.id, {
+            legacyId: localId,
+            activityId: savedDraft.activityId,
+            draftRevision: savedDraft.draftRevision,
+          });
+        }
+      }
+      await account.refreshDrafts();
+      navigate(PATH.studio(localId));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'This activity could not be saved.');
+    } finally {
+      setCopying(false);
+    }
+  }
+
   async function toggleSaved() {
     if (!account.user || !detail) {
       openAuth();
@@ -198,7 +271,6 @@ export function ActivityDetail() {
   const goals = labels(payload?.suggestedGoals, GOAL_LABELS);
   const instructions = typeof payload?.instructions === 'string' ? payload.instructions.trim() : '';
   const description = typeof payload?.description === 'string' ? payload.description.trim() : '';
-  const cloud = cloudConfig(import.meta.env);
   const cover = coverSrc(detail?.coverPath, cloud.ok ? cloud.url : '');
 
   return (
@@ -240,6 +312,11 @@ export function ActivityDetail() {
           {description ? <p className="shared-lead">{description}</p> : null}
           <div className="shared-actions">
             <IconButton className="shared-use" icon="person" onClick={useHere}>Use activity</IconButton>
+            {detail.owned ? null : (
+              <IconButton className="secondary shared-keep" icon="library" disabled={copying} onClick={saveCopy}>
+                {copying ? 'Saving…' : 'Save to my library'}
+              </IconButton>
+            )}
             <button
               type="button"
               className="shared-icon"

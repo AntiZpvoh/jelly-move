@@ -154,6 +154,37 @@ function taughtActivity() {
   return { ...legacyActivity(), samples };
 }
 
+test('a saved copy keeps the shared pose and leaves new captures off the draft', () => {
+  const taught = taughtActivity();
+  const prior = {
+    maxDistance: 2,
+    centroids: [
+      { id: 'rest', mean: Array.from({ length: 52 }, (_, index) => (index % 4 === 3 ? 1 : 0)) },
+      { id: 'arm', mean: Array.from({ length: 52 }, (_, index) => (index % 4 === 3 ? 1 : index % 4 === 1 ? 1 : 0)) },
+    ],
+  };
+  const shifted = prior.centroids[1].mean.map((value, index) => (index % 4 === 1 ? 0.91 : value));
+  const body = importBody({
+    ...taught,
+    samples: [{ movementId: 'arm', vector: shifted, image: 'data:image/png;base64,abc' }],
+    model: prior,
+    priorModel: prior,
+  }, {
+    description: 'Comfortable reaching.',
+    tags: ['seated'],
+    instructions: 'Play the trained movements.',
+  });
+  assert.equal(body.ok, true, body.errors?.join(' '));
+  const shared = JSON.stringify(body.payload);
+  assert.equal(shared.includes('"samples"'), false);
+  assert.equal(shared.includes('"vector"'), false);
+  assert.equal(shared.includes('base64,abc'), false);
+  assert.equal(body.payload.description, 'Comfortable reaching.');
+  assert.deepEqual(body.payload.tags, ['seated']);
+  const arm = body.payload.recognition.model.centroids.find((item) => item.id === 'arm');
+  assert.ok(Math.abs(arm.mean[1] - ((8 + 0.91) / 9)) < 1e-9);
+});
+
 test('a published body shares the trained model and cover, not the capture list', () => {
   const untaught = publishBody(legacyActivity(), { description: 'Comfortable reaching.' });
   assert.equal(untaught.ok, false);

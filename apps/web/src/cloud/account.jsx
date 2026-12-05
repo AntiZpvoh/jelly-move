@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { createActivityStore } from '../../../../src/activity-store.js';
 import { accountDisplayName } from './account-name.js';
-import { accountStorageKey, clearAccountOnLogout, cloudConfig, deviceDraftIds, forgetAccountLocalId, importBody, interpretDraftError, publishBody, rememberAccountLocalIds, removeAccountLink, writeAccountLink } from './drafts.js';
+import { usableModel } from '../../../../src/body-model.js';
+import { accountStorageKey, clearAccountOnLogout, cloudConfig, deviceDraftIds, forgetAccountLocalId, importBody, interpretDraftError, publishBody, readAccountLinks, rememberAccountLocalIds, removeAccountLink, writeAccountLink } from './drafts.js';
 import { createDraftApi, getSupabase } from './client.js';
 import { forgetUsed, usedLocalIds } from './used.js';
 
@@ -149,9 +150,12 @@ export function AccountProvider({ children }) {
   }
 
   async function publishDeviceActivity(activity, extras) {
+    const known = drafts.find((draft) => draft.legacyId === activity.id || draft.activityId === activity.id);
+    if (known?.copied || usableModel(activity?.priorModel)) {
+      return { ok: false, conflict: false, message: 'This copy stays in your library.' };
+    }
     const body = publishBody(activity, extras);
     if (!body.ok) return { ok: false, conflict: false, message: body.errors[0] };
-    const known = drafts.find((draft) => draft.legacyId === activity.id || draft.activityId === activity.id);
     try {
       const saved = known
         ? await api.saveDraft(known.activityId, known.draftRevision, body.payload)
@@ -225,12 +229,19 @@ export function AccountProvider({ children }) {
   }
 
   async function saveDeviceActivity(activity) {
-    const body = importBody(activity);
-    if (!body.ok) return { ok: false, conflict: false, message: body.errors[0] };
+    const link = user ? readAccountLinks(window.localStorage, user.id)[activity.id] : null;
     const known = drafts.find((draft) => draft.legacyId === activity.id || draft.activityId === activity.id);
+    const copied = Boolean(known?.copied) || Boolean(usableModel(activity?.priorModel));
+    const body = importBody(activity, copied ? known?.payload : null);
+    if (!body.ok) return { ok: false, conflict: false, message: body.errors[0] };
+    const activityId = known?.activityId ?? link?.activityId;
+    const revision = link?.draftRevision ?? known?.draftRevision;
+    if (copied && (!activityId || !revision)) {
+      return { ok: false, conflict: false, message: 'This copy could not be saved.' };
+    }
     try {
-      const result = known
-        ? await api.saveDraft(known.activityId, known.draftRevision, body.payload)
+      const result = copied || known
+        ? await api.saveDraft(activityId, revision, body.payload)
         : await api.importLegacy(activity.id, body.payload, crypto.randomUUID());
       writeAccountLink(window.localStorage, user.id, {
         legacyId: activity.id,
