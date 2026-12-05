@@ -144,15 +144,17 @@ function lensError(error) {
 }
 
 async function openLens() {
-  if (session.hasCamera()) {
+  if (session.hasCamera() && session.hasTracker()) {
     view.setMessage('');
     return;
   }
   view.setMessage('Opening the camera. The first time takes a moment.');
+  const ready = session.hasTracker() ? Promise.resolve() : session.load();
   try {
-    if (!session.hasTracker()) await session.load();
-    await session.openCamera();
+    if (!session.hasCamera()) await session.openCamera();
+    await ready;
   } catch (error) {
+    ready.catch(() => {});
     session.releaseCamera();
     throw error;
   }

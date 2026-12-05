@@ -12,3 +12,15 @@ services:
       - path: /assets/*
         name: Cache-Control
         value: public, max-age=31536000, immutable
+      - path: /vendor/mediapipe/wasm/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /models/pose/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /samples/guitar-acoustic/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /samples/guitar-nylon/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable

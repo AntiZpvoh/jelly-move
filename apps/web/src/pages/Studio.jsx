@@ -159,6 +159,7 @@ export function Studio() {
   useEffect(() => {
     if (!cameraOn) return undefined;
     const session = new PoseSession();
+    session.load().catch(() => {});
     const owner = createLensOwner(session);
     ownerRef.current = owner;
     let stopped = false;
@@ -196,7 +197,7 @@ export function Studio() {
         token,
         isCurrent: (value) => owner.isCurrent(value),
         paint,
-        infer: () => stepRef.current === 'camera' || modeRef.current === 'try',
+        infer: () => session.hasTracker() && (stepRef.current === 'camera' || modeRef.current === 'try'),
         onEnded: markEnded,
         onError: (error) => {
           stopLoop();
@@ -204,6 +205,7 @@ export function Studio() {
           setMessage(lensError(error));
         },
         onFrame: (frame, idle, now) => {
+          if (!session.hasTracker()) return;
           const vector = frame.waiting ? null : featuresFromPose(frame.pose);
           if (stepRef.current === 'try' && modeRef.current === 'try') {
             onTryFrame(vector, now, idle);
@@ -226,11 +228,25 @@ export function Studio() {
     startLoopRef.current = startLoop;
 
     function open() {
-      return owner.open().then((result) => {
+      return owner.open().then(async (result) => {
         if (stopped || !result.ok) return result;
         setMessage('');
         startLoop(result.token);
-        return result;
+        try {
+          const ready = await result.tracker;
+          if (stopped || !ready?.ok || !owner.isCurrent(result.token)) return ready;
+          return ready;
+        } catch (error) {
+          if (stopped || !owner.isCurrent(result.token)) return { ok: false, reason: 'error' };
+          stopLoop();
+          owner.close();
+          const text = lensError(error);
+          if (stepRef.current === 'try') {
+            setTryText(text);
+            setTryTone('wait');
+          } else setMessage(text);
+          return { ok: false, reason: 'error' };
+        }
       }).catch((error) => {
         if (!stopped) {
           const text = lensError(error);
@@ -444,6 +460,12 @@ export function Studio() {
       if (!opened.ok || stepRef.current !== 'camera') return;
       startLoopRef.current(opened.token);
     }
+    try {
+      const ready = await owner.ready();
+      if (!ready?.ok || stepRef.current !== 'camera') return;
+    } catch {
+      return;
+    }
     const have = activityRef.current.samples.filter((sample) => sample.movementId === movementId).length;
     const goal = have >= MIN_SAMPLES ? have + MIN_SAMPLES : MIN_SAMPLES;
     modeRef.current = 'preview';
@@ -522,13 +544,6 @@ export function Studio() {
       return;
     }
     try {
-      const audio = await audioRef.current?.load();
-      if (!audio) throw new Error('Sound is not ready. Press Try again.');
-      await audio.unlock();
-      audio.setVolume(activityRef.current.volumeDb);
-      await Promise.all(activityRef.current.movements.map((movement) => (
-        audio.prepare(playbackOptions(movement).options.instrumentId)
-      )));
       const owner = ownerRef.current;
       if (!owner) return;
       if (!loopOn.current || !owner.isCurrent(loopToken.current)) {
@@ -536,6 +551,16 @@ export function Studio() {
         if (!opened?.ok || stepRef.current !== 'try') return;
         startLoopRef.current(opened.token);
       }
+      const ready = await owner.ready();
+      if (!ready?.ok || stepRef.current !== 'try') return;
+      const audio = await audioRef.current?.load();
+      if (!audio) throw new Error('Sound is not ready. Press Try again.');
+      await audio.unlock();
+      if (stepRef.current !== 'try') return;
+      audio.setVolume(activityRef.current.volumeDb);
+      await Promise.all(activityRef.current.movements.map((movement) => (
+        audio.prepare(playbackOptions(movement).options.instrumentId)
+      )));
       if (stepRef.current !== 'try') return;
       modelRef.current = model;
       triggerRef.current = triggerFor(activityRef.current);

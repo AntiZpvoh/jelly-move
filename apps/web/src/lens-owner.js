@@ -10,6 +10,7 @@ export function lensError(error) {
 export function createLensOwner(session) {
   let generation = 0;
   let job = Promise.resolve();
+  let pendingReady = Promise.resolve({ ok: true, token: 0 });
 
   function release() {
     try {
@@ -21,15 +22,22 @@ export function createLensOwner(session) {
 
   async function runOpen(token) {
     if (token !== generation) return { ok: false, reason: 'stale' };
+    const tracker = Promise.resolve(session.load()).then(
+      () => (token === generation ? { ok: true, token } : { ok: false, reason: 'stale' }),
+      (error) => {
+        if (token !== generation) return { ok: false, reason: 'stale' };
+        throw error;
+      },
+    );
+    pendingReady = tracker;
+    tracker.catch(() => {});
     try {
-      if (!session.hasTracker()) await session.load();
-      if (token !== generation) return { ok: false, reason: 'stale' };
       if (!session.hasCamera()) await session.openCamera();
       if (token !== generation || !session.hasCamera()) {
         release();
         return { ok: false, reason: 'stale' };
       }
-      return { ok: true, token };
+      return { ok: true, token, tracker };
     } catch (error) {
       if (token === generation) release();
       throw error;
@@ -37,6 +45,9 @@ export function createLensOwner(session) {
   }
 
   return {
+    ready() {
+      return pendingReady;
+    },
     current() {
       return generation;
     },

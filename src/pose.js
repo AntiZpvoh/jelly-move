@@ -5,6 +5,103 @@ import { createPoseSmoother } from './smooth-pose.js';
 
 const LOAD_ERROR = 'Body tracking did not load. Refresh the page.';
 
+const poseRuntime = {
+  fileset: null,
+  filesetTask: null,
+  landmarker: null,
+  delegate: null,
+  modelBuffer: null,
+  modelTask: null,
+  loadTask: null,
+};
+
+function modelBytes() {
+  if (poseRuntime.modelBuffer) return Promise.resolve(poseRuntime.modelBuffer);
+  if (!poseRuntime.modelTask) {
+    poseRuntime.modelTask = fetch(POSE_TASK_PATH).then(async (response) => {
+      if (!response.ok) throw new Error(LOAD_ERROR);
+      return new Uint8Array(await response.arrayBuffer());
+    }).then((bytes) => {
+      poseRuntime.modelBuffer = bytes;
+      return bytes;
+    }).catch((error) => {
+      poseRuntime.modelTask = null;
+      throw error;
+    });
+  }
+  return poseRuntime.modelTask;
+}
+
+function visionFileset() {
+  if (poseRuntime.fileset) return Promise.resolve(poseRuntime.fileset);
+  if (!poseRuntime.filesetTask) {
+    poseRuntime.filesetTask = FilesetResolver.forVisionTasks(POSE_WASM_PATH).then((fileset) => {
+      poseRuntime.fileset = fileset;
+      return fileset;
+    }).catch((error) => {
+      poseRuntime.filesetTask = null;
+      throw error;
+    });
+  }
+  return poseRuntime.filesetTask;
+}
+
+async function openLandmarker(delegate) {
+  const previous = poseRuntime.landmarker;
+  poseRuntime.landmarker = null;
+  poseRuntime.delegate = null;
+  try {
+    previous?.close();
+  } catch {
+    // The previous tracker can already be closed.
+  }
+  const bytes = poseRuntime.modelBuffer.slice();
+  poseRuntime.landmarker = await PoseLandmarker.createFromOptions(poseRuntime.fileset, {
+    baseOptions: {
+      modelAssetBuffer: bytes,
+      delegate,
+    },
+    runningMode: 'VIDEO',
+    numPoses: 1,
+    minPoseDetectionConfidence: 0.5,
+    minPosePresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5,
+    outputSegmentationMasks: false,
+  });
+  poseRuntime.delegate = delegate;
+}
+
+async function bootPoseRuntime() {
+  try {
+    const [fileset, buffer] = await Promise.all([visionFileset(), modelBytes()]);
+    poseRuntime.fileset = fileset;
+    poseRuntime.modelBuffer = buffer;
+  } catch {
+    throw new Error(LOAD_ERROR);
+  }
+  try {
+    await openLandmarker('GPU');
+  } catch {
+    try {
+      await openLandmarker('CPU');
+    } catch {
+      poseRuntime.landmarker = null;
+      throw new Error(LOAD_ERROR);
+    }
+  }
+}
+
+function loadPoseRuntime() {
+  if (poseRuntime.landmarker) return Promise.resolve();
+  if (!poseRuntime.loadTask) {
+    poseRuntime.loadTask = bootPoseRuntime().catch((error) => {
+      poseRuntime.loadTask = null;
+      throw error;
+    });
+  }
+  return poseRuntime.loadTask;
+}
+
 function cameraError(value) {
   const text = value instanceof Error ? value.message : String(value ?? '');
   if (/denied|NotAllowed|permission/i.test(text)) {
@@ -30,9 +127,6 @@ function fitContain(sourceWidth, sourceHeight, targetWidth, targetHeight) {
 
 export class PoseSession {
   constructor() {
-    this.landmarker = null;
-    this.fileset = null;
-    this.delegate = null;
     this.video = null;
     this.busy = false;
     this.disposed = false;
@@ -41,7 +135,7 @@ export class PoseSession {
   }
 
   hasTracker() {
-    return Boolean(this.landmarker);
+    return Boolean(poseRuntime.landmarker);
   }
 
   hasCamera() {
@@ -49,46 +143,11 @@ export class PoseSession {
   }
 
   async load() {
-    if (this.disposed || this.landmarker) return;
-    let fileset;
-    try {
-      fileset = await FilesetResolver.forVisionTasks(POSE_WASM_PATH);
-    } catch {
-      throw new Error(LOAD_ERROR);
-    }
-    this.fileset = fileset;
-    try {
-      await this.createLandmarker('GPU');
-    } catch {
-      try {
-        await this.createLandmarker('CPU');
-      } catch {
-        this.landmarker = null;
-        throw new Error(LOAD_ERROR);
-      }
-    }
-    if (this.disposed) {
-      this.landmarker?.close();
-      this.landmarker = null;
-    }
+    await loadPoseRuntime();
   }
 
   async createLandmarker(delegate) {
-    this.landmarker?.close();
-    this.landmarker = null;
-    this.landmarker = await PoseLandmarker.createFromOptions(this.fileset, {
-      baseOptions: {
-        modelAssetPath: POSE_TASK_PATH,
-        delegate,
-      },
-      runningMode: 'VIDEO',
-      numPoses: 1,
-      minPoseDetectionConfidence: 0.5,
-      minPosePresenceConfidence: 0.5,
-      minTrackingConfidence: 0.5,
-      outputSegmentationMasks: false,
-    });
-    this.delegate = delegate;
+    await openLandmarker(delegate);
     this.lastTimestamp = -1;
     this.smoother.reset();
   }
@@ -162,13 +221,7 @@ export class PoseSession {
   dispose() {
     this.disposed = true;
     this.releaseCamera();
-    try {
-      this.landmarker?.close();
-    } catch {
-      // The tracker can already be closed.
-    }
-    this.landmarker = null;
-    this.fileset = null;
+    // The loaded tracker stays for the next Camera, Try, or Play in this tab.
   }
 
   timestamp() {
@@ -179,24 +232,24 @@ export class PoseSession {
   }
 
   async inferBody() {
-    if (!this.landmarker || !this.video) throw new Error('The camera is not ready.');
+    const video = this.video;
+    if (!video) throw new Error('The camera is not ready.');
+    if (!poseRuntime.landmarker || video.readyState < 2 || video.videoWidth === 0) {
+      return { waiting: true, pose: null, inferenceMs: null, video };
+    }
     if (this.busy) return null;
     this.busy = true;
     try {
-      const video = this.video;
-      if (video.readyState < 2 || video.videoWidth === 0) {
-        return { waiting: true, pose: null, inferenceMs: null, video };
-      }
       const started = performance.now();
       const timestamp = this.timestamp();
       let result;
       try {
-        result = this.landmarker.detectForVideo(video, timestamp);
+        result = poseRuntime.landmarker.detectForVideo(video, timestamp);
       } catch {
-        if (this.delegate !== 'GPU') throw new Error(LOAD_ERROR);
+        if (poseRuntime.delegate !== 'GPU') throw new Error(LOAD_ERROR);
         await this.createLandmarker('CPU');
         try {
-          result = this.landmarker.detectForVideo(video, this.timestamp());
+          result = poseRuntime.landmarker.detectForVideo(video, this.timestamp());
         } catch {
           throw new Error(LOAD_ERROR);
         }

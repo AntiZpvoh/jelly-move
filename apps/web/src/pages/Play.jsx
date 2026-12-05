@@ -160,6 +160,7 @@ export function Play() {
     }
     modelRef.current = model;
     const session = new PoseSession();
+    session.load().catch(() => {});
     const owner = createLensOwner(session);
     const audio = createAudioSlot();
     ownerRef.current = owner;
@@ -182,7 +183,7 @@ export function Play() {
         paint: (frame) => {
           if (canvasRef.current) paintPreview(canvasRef.current, frame);
         },
-        infer: () => true,
+        infer: () => session.hasTracker(),
         onError: (error) => {
           stopLoop();
           owner.close();
@@ -191,6 +192,7 @@ export function Play() {
           setDetail(lensError(error));
         },
         onFrame: (frame, idle, now) => {
+          if (!session.hasTracker()) return;
           if (pausedRef.current || endedRef.current) return;
           const vector = frame.waiting ? null : featuresFromPose(frame.pose);
           const current = activityRef.current;
@@ -228,20 +230,29 @@ export function Play() {
 
     async function open() {
       try {
-        const engine = await audio.load();
-        if (stopped || !engine) return;
-        await engine.unlock();
-        engine.setVolume(activity.volumeDb ?? musicConfig.volumeDb);
-        const recordings = Promise.all(activity.movements.map((movement) => (
-          engine.prepare(playbackOptions(movement).options.instrumentId)
-        ))).catch(() => {});
         const result = await owner.open();
-        await recordings;
         if (stopped || !result.ok) return;
         if (!triggerRef.current) triggerRef.current = triggerFor(activityRef.current);
+        if (!session.hasTracker()) {
+          setCue('Opening the camera.');
+          setTone('wait');
+          setDetail('The picture comes up first.');
+        }
         startLoop(result.token);
+        const ready = await result.tracker;
+        if (stopped || !ready?.ok || !owner.isCurrent(result.token)) return;
+        const engine = await audio.load();
+        if (stopped || !engine || !owner.isCurrent(result.token)) return;
+        await engine.unlock();
+        if (stopped || !owner.isCurrent(result.token)) return;
+        engine.setVolume(activityRef.current.volumeDb ?? musicConfig.volumeDb);
+        Promise.all(activityRef.current.movements.map((movement) => (
+          engine.prepare(playbackOptions(movement).options.instrumentId)
+        ))).catch(() => {});
       } catch (error) {
         if (stopped) return;
+        stopLoop();
+        owner.close();
         setCue('The camera did not open.');
         setTone('wait');
         setDetail(lensError(error));

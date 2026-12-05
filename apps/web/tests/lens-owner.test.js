@@ -106,6 +106,91 @@ test('overlapping opens keep a single camera', async () => {
   assert.equal(session.live(), 0);
 });
 
+test('the camera opens while tracking is still loading', async () => {
+  let finish;
+  let live = 0;
+  const session = {
+    hasTracker: () => false,
+    hasCamera: () => live > 0,
+    load() {
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+    async openCamera() {
+      live = 1;
+    },
+    releaseCamera() {
+      live = 0;
+    },
+    dispose() {
+      session.releaseCamera();
+    },
+  };
+  const owner = createLensOwner(session);
+  const result = await owner.open();
+  assert.equal(result.ok, true);
+  assert.equal(live, 1);
+  assert.equal(session.hasTracker(), false);
+  finish();
+  const ready = await result.tracker;
+  assert.equal(ready.ok, true);
+  owner.dispose();
+  assert.equal(live, 0);
+});
+
+test('a tracker failure after the camera opens leaves the camera until close', async () => {
+  let live = 0;
+  const session = {
+    hasTracker: () => false,
+    hasCamera: () => live > 0,
+    load() {
+      return Promise.reject(new Error('Body tracking did not load. Refresh the page.'));
+    },
+    async openCamera() {
+      live = 1;
+    },
+    releaseCamera() {
+      live = 0;
+    },
+  };
+  const owner = createLensOwner(session);
+  const result = await owner.open();
+  assert.equal(result.ok, true);
+  assert.equal(live, 1);
+  await assert.rejects(result.tracker, /did not load/);
+  owner.close();
+  assert.equal(live, 0);
+});
+
+test('a tracker failure after close stays with that open', async () => {
+  let rejectLoad;
+  let live = 0;
+  const session = {
+    hasTracker: () => false,
+    hasCamera: () => live > 0,
+    load() {
+      return new Promise((resolve, reject) => {
+        rejectLoad = reject;
+      });
+    },
+    async openCamera() {
+      live = 1;
+    },
+    releaseCamera() {
+      live = 0;
+    },
+  };
+  const owner = createLensOwner(session);
+  const result = await owner.open();
+  owner.close();
+  rejectLoad(new Error('Body tracking did not load. Refresh the page.'));
+  const ready = await result.tracker;
+  assert.equal(ready.ok, false);
+  assert.equal(ready.reason, 'stale');
+  assert.equal(live, 0);
+});
+
 test('strict mode remount and unmount leave no extra camera', async () => {
   const page = withDocument();
   const sessions = [];
