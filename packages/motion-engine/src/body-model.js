@@ -1,6 +1,6 @@
 export const REST_ID = 'rest';
 export const MIN_SAMPLES = 8;
-export const ACCEPTANCE = { loose: 0.05, normal: 0.1, strict: 0.2 };
+export const ACCEPTANCE = { loose: 0.2, normal: 0.35, strict: 0.55 };
 export const VECTOR_LENGTH = 52;
 export const DISTANCE_FLOOR = 0.6;
 

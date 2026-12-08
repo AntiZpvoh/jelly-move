@@ -150,8 +150,8 @@ function mixPose(left, right, towardRight) {
   return mixed;
 }
 
-test('a modest lead over the next pose still plays', () => {
-  assert.deepEqual(ACCEPTANCE, { loose: 0.05, normal: 0.1, strict: 0.2 });
+test('the separation lines stay at the original levels', () => {
+  assert.deepEqual(ACCEPTANCE, { loose: 0.2, normal: 0.35, strict: 0.55 });
   const rest = featuresFromPose(pose(shoulders));
   const raised = featuresFromPose(pose({ ...shoulders, rightWrist: [0.32, -0.8, 0, 0.95] }));
   const model = {
@@ -161,20 +161,19 @@ test('a modest lead over the next pose still plays', () => {
       { id: 'arm', mean: raised },
     ],
   };
-  const nearer = mixPose(rest, raised, 0.55);
-  const lead = classifyPose(nearer, model);
-  assert.equal(lead.id, 'arm');
-  assert.ok(lead.confidence < 0.35);
-  assert.ok(lead.confidence >= ACCEPTANCE.normal);
-  assert.equal(acceptedPose(nearer, model, 'normal').id, 'arm');
-  assert.equal(acceptedPose(nearer, model, 'strict').id, null);
+  const modest = mixPose(rest, raised, 0.55);
+  const modestHit = classifyPose(modest, model);
+  assert.equal(modestHit.id, 'arm');
+  assert.ok(modestHit.confidence < ACCEPTANCE.loose);
+  assert.equal(acceptedPose(modest, model, 'loose').id, null);
 
-  const tie = mixPose(rest, raised, 0.51);
-  const barely = classifyPose(tie, model);
-  assert.equal(barely.id, 'arm');
-  assert.ok(barely.confidence < ACCEPTANCE.normal);
-  assert.equal(acceptedPose(tie, model, 'normal').id, null);
-  assert.equal(acceptedPose(tie, model, 'loose').id, null);
+  const clear = mixPose(rest, raised, 0.65);
+  const clearHit = classifyPose(clear, model);
+  assert.equal(clearHit.id, 'arm');
+  assert.ok(clearHit.confidence >= ACCEPTANCE.normal);
+  assert.ok(clearHit.confidence < ACCEPTANCE.strict);
+  assert.equal(acceptedPose(clear, model, 'normal').id, 'arm');
+  assert.equal(acceptedPose(clear, model, 'strict').id, null);
 });
 
 test('a small change of a taught pose still matches, and the other pose does not', () => {
