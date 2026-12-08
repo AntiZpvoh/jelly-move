@@ -47,7 +47,7 @@ const outputSchema = z.object({
   velocity: z.number().finite().min(0.05).max(0.8),
   direction: z.enum(['forward', 'reverse']).optional(),
   intervalMs: z.number().finite().min(10).max(350).optional(),
-  chord: z.enum(['C', 'G', 'Am', 'Em', 'D', 'A', 'E']).optional(),
+  chord: z.enum(['C', 'G', 'Am', 'Em', 'D', 'A', 'E', 'A7', 'B7', 'E7']).optional(),
 }).strict();
 
 const COVER = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;

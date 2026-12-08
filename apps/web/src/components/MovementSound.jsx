@@ -1,4 +1,4 @@
-import { applySound, chordForNotes, performanceFor } from '../../../../src/audio.js';
+import { CHORDS, applySound, chordForNotes, performanceFor } from '../../../../src/audio.js';
 import { octaveOf, pitchOf, setOctave } from '../../../../src/activity.js';
 import { IconButton } from './Icon.jsx';
 import { TimeScrubber } from './TimeScrubber.jsx';
@@ -16,7 +16,7 @@ const STYLES = [
   ['strum', 'Strum'],
   ['arpeggio', 'Arpeggio'],
 ];
-const CHORD_NAMES = ['C', 'G', 'Am', 'Em', 'D', 'A', 'E'];
+const CHORD_NAMES = Object.keys(CHORDS);
 
 function Choice({ pressed, onClick, children }) {
   return (

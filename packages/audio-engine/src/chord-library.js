@@ -6,6 +6,9 @@ export const CHORDS = {
   D: ['D3', 'A3', 'D4', 'F#4'],
   A: ['A2', 'E3', 'A3', 'C#4', 'E4'],
   E: ['E2', 'B2', 'E3', 'G#3', 'B3', 'E4'],
+  A7: ['A2', 'E3', 'G3', 'C#4', 'E4'],
+  B7: ['B2', 'D#3', 'A3', 'B3', 'F#4'],
+  E7: ['E2', 'B2', 'D3', 'G#3', 'B3', 'E4'],
 };
 
 export function chordNotes(name) {

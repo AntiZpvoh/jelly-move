@@ -58,6 +58,31 @@ test('a legacy activity splits into a shareable template and private captures', 
   assert.equal(JSON.stringify(calibration).includes('9.87654321'), false);
 });
 
+test('dominant seventh chords stay on a shared activity', () => {
+  const sevenths = {
+    A7: ['A2', 'E3', 'G3', 'C#4', 'E4'],
+    B7: ['B2', 'D#3', 'A3', 'B3', 'F#4'],
+    E7: ['E2', 'B2', 'D3', 'G#3', 'B3', 'E4'],
+  };
+  for (const [chord, notes] of Object.entries(sevenths)) {
+    const { template } = splitLegacyActivity(legacyActivity({
+      movements: [
+        { id: 'rest', name: 'Rest', notes: [] },
+        {
+          id: 'arm',
+          name: 'Raise right hand',
+          notes,
+          sound: { instrumentId: 'guitar-acoustic', style: 'block-chord', chord },
+        },
+      ],
+    }));
+    assert.equal(template.movements[1].output.chord, chord);
+    assert.deepEqual(template.movements[1].output.notes, notes);
+    const drafted = parseTemplate(template, 'draft');
+    assert.equal(drafted.ok, true, drafted.errors.join(' '));
+  }
+});
+
 test('changing only the sound keeps the calibration signature', () => {
   const { template } = splitLegacyActivity(legacyActivity());
   const retuned = structuredClone(template);

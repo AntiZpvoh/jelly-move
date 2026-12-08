@@ -17,6 +17,9 @@ test('open chords keep every guitar string, including repeated pitches', () => {
   assert.deepEqual(CHORDS.D, ['D3', 'A3', 'D4', 'F#4']);
   assert.deepEqual(CHORDS.A, ['A2', 'E3', 'A3', 'C#4', 'E4']);
   assert.deepEqual(CHORDS.E, ['E2', 'B2', 'E3', 'G#3', 'B3', 'E4']);
+  assert.deepEqual(CHORDS.A7, ['A2', 'E3', 'G3', 'C#4', 'E4']);
+  assert.deepEqual(CHORDS.B7, ['B2', 'D#3', 'A3', 'B3', 'F#4']);
+  assert.deepEqual(CHORDS.E7, ['E2', 'B2', 'D3', 'G#3', 'B3', 'E4']);
 });
 
 test('a performance plan places block, strum, and arpeggio notes', () => {

@@ -102,7 +102,7 @@ function movementOutput(movement, notes) {
       ? sound.intervalMs
       : (resolved === 'strum' ? 30 : 150);
   }
-  if (typeof sound?.chord === 'string' && ['C', 'G', 'Am', 'Em', 'D', 'A', 'E'].includes(sound.chord)) {
+  if (typeof sound?.chord === 'string' && ['C', 'G', 'Am', 'Em', 'D', 'A', 'E', 'A7', 'B7', 'E7'].includes(sound.chord)) {
     output.chord = sound.chord;
   }
   return output;
