@@ -13,9 +13,11 @@ import {
 } from '../src/activity.js';
 import { createActivityStore, memoryStorage } from '../src/activity-store.js';
 import {
+  ACCEPTANCE,
   DISTANCE_FLOOR,
   acceptedPose,
   buildModel,
+  classifyPose,
   featuresFromPose,
   MIN_SAMPLES,
   poseDistance,
@@ -128,6 +130,51 @@ test('raising opposite hands still counts as two movements', () => {
   assert.equal(learned.ok, true, learned.errors.join(' '));
   assert.equal(acceptedPose(leftUp, learned.model, 'strict').id, 'left');
   assert.equal(acceptedPose(rightUp, learned.model, 'strict').id, 'right');
+});
+
+function mixPose(left, right, towardRight) {
+  const mixed = [];
+  for (let index = 0; index < left.length; index += 4) {
+    const mask = left[index + 3] === 1 && right[index + 3] === 1 ? 1 : 0;
+    if (!mask) {
+      mixed.push(0, 0, 0, 0);
+      continue;
+    }
+    mixed.push(
+      left[index] * (1 - towardRight) + right[index] * towardRight,
+      left[index + 1] * (1 - towardRight) + right[index + 1] * towardRight,
+      left[index + 2] * (1 - towardRight) + right[index + 2] * towardRight,
+      1,
+    );
+  }
+  return mixed;
+}
+
+test('a modest lead over the next pose still plays', () => {
+  assert.deepEqual(ACCEPTANCE, { loose: 0.05, normal: 0.1, strict: 0.2 });
+  const rest = featuresFromPose(pose(shoulders));
+  const raised = featuresFromPose(pose({ ...shoulders, rightWrist: [0.32, -0.8, 0, 0.95] }));
+  const model = {
+    maxDistance: 5,
+    centroids: [
+      { id: 'rest', mean: rest },
+      { id: 'arm', mean: raised },
+    ],
+  };
+  const nearer = mixPose(rest, raised, 0.55);
+  const lead = classifyPose(nearer, model);
+  assert.equal(lead.id, 'arm');
+  assert.ok(lead.confidence < 0.35);
+  assert.ok(lead.confidence >= ACCEPTANCE.normal);
+  assert.equal(acceptedPose(nearer, model, 'normal').id, 'arm');
+  assert.equal(acceptedPose(nearer, model, 'strict').id, null);
+
+  const tie = mixPose(rest, raised, 0.51);
+  const barely = classifyPose(tie, model);
+  assert.equal(barely.id, 'arm');
+  assert.ok(barely.confidence < ACCEPTANCE.normal);
+  assert.equal(acceptedPose(tie, model, 'normal').id, null);
+  assert.equal(acceptedPose(tie, model, 'loose').id, null);
 });
 
 test('a small change of a taught pose still matches, and the other pose does not', () => {

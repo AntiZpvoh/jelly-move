@@ -23,9 +23,9 @@ function arm(trigger, time = 0) {
 test('trigger timings match the design initial values', () => {
   assert.equal(triggerConfig.activationConfidence, 0.85);
   assert.equal(triggerConfig.neutralConfidence, 0.8);
-  assert.equal(neutralHoldMs, 200);
-  assert.equal(activationHoldMs, 150);
-  assert.equal(cooldownMs, 300);
+  assert.equal(neutralHoldMs, 0);
+  assert.equal(activationHoldMs, 0);
+  assert.equal(cooldownMs, 0);
   assert.equal(maxFrameGapMs, 250);
 });
 
@@ -45,11 +45,10 @@ test('neutral then one movement plays once, and holding it stays silent', () => 
   let time = 0;
   assert.equal(arm(trigger, time).state, 'ARMED');
   time = neutralHoldMs + 40;
-  step(trigger, time, 'RightArmUp');
-  time += activationHoldMs;
   const played = step(trigger, time, 'RightArmUp');
   assert.equal(played.state, 'LOCKED');
   assert.equal(played.emitted.className, 'RightArmUp');
+  assert.equal(played.emitted.at, time);
   const emittedAt = played.emitted.at;
 
   for (let index = 0; index < 25; index += 1) {
@@ -63,46 +62,47 @@ test('neutral then one movement plays once, and holding it stays silent', () => 
 
 test('returning to neutral allows the same movement to play again', () => {
   const trigger = machine();
-  let time = neutralHoldMs;
   arm(trigger, 0);
-  time += 40;
-  step(trigger, time, 'LeftArmUp');
-  time += activationHoldMs;
-  const first = step(trigger, time, 'LeftArmUp');
+  const first = step(trigger, 40, 'LeftArmUp');
   assert.equal(first.emitted.className, 'LeftArmUp');
+  assert.equal(first.emitted.at, 40);
 
-  const emitAt = first.emitted.at;
-  time = emitAt + 40;
-  step(trigger, time, 'Neutral');
-  const tooSoon = step(trigger, emitAt + neutralHoldMs, 'Neutral');
-  assert.equal(tooSoon.state, 'LOCKED');
-  const ready = step(trigger, emitAt + cooldownMs, 'Neutral');
-  assert.equal(ready.state, 'ARMED');
-
-  time = emitAt + cooldownMs + 40;
-  step(trigger, time, 'LeftArmUp');
-  const second = step(trigger, time + activationHoldMs, 'LeftArmUp');
+  const rest = step(trigger, 70, 'Neutral');
+  assert.equal(rest.state, 'ARMED');
+  const second = step(trigger, 100, 'LeftArmUp');
   assert.equal(second.emitted.className, 'LeftArmUp');
+  assert.equal(second.emitted.at, 100);
 });
 
 test('a different movement plays without returning to rest', () => {
   const trigger = machine();
   arm(trigger, 0);
-  let time = neutralHoldMs + 40;
-  step(trigger, time, 'RightArmUp');
-  time += activationHoldMs;
-  const first = step(trigger, time, 'RightArmUp');
+  const first = step(trigger, 40, 'RightArmUp');
   assert.equal(first.emitted.className, 'RightArmUp');
-  let switched = null;
-  while (time < first.emitted.at + cooldownMs + activationHoldMs + 80) {
-    time += 40;
-    const frame = step(trigger, time, 'LeftArmUp');
-    if (frame.emitted) switched = frame;
-  }
-  assert.equal(switched?.emitted.className, 'LeftArmUp');
+  assert.equal(first.emitted.at, 40);
+  const switched = step(trigger, 56, 'LeftArmUp');
+  assert.equal(switched.emitted.className, 'LeftArmUp');
+  assert.equal(switched.emitted.at, 56);
   assert.equal(switched.state, 'LOCKED');
-  const held = step(trigger, time + 40, 'LeftArmUp');
+  const held = step(trigger, 72, 'LeftArmUp');
   assert.equal(held.emitted, null);
+});
+
+test('quick movement changes play when each one is recognized', () => {
+  const trigger = machine();
+  arm(trigger, 0);
+  const names = ['RightArmUp', 'LeftArmUp', 'BothArmsUp'];
+  let time = 40;
+  const playedAt = [];
+  for (const name of names) {
+    const frame = step(trigger, time, name);
+    assert.equal(frame.emitted?.className, name);
+    assert.equal(frame.emitted.at, time);
+    playedAt.push(frame.emitted.at);
+    time += 16;
+  }
+  assert.equal(playedAt[1] - playedAt[0], 16);
+  assert.equal(playedAt[2] - playedAt[1], 16);
 });
 
 test('low confidence, Other, and lost tracking do not play or re-arm', () => {
@@ -123,9 +123,9 @@ test('low confidence, Other, and lost tracking do not play or re-arm', () => {
   }
 
   time += 40;
-  step(trigger, time, 'RightArmUp', 0.85);
-  const played = step(trigger, time + activationHoldMs, 'RightArmUp', 0.85);
+  const played = step(trigger, time, 'RightArmUp', 0.85);
   assert.equal(played.emitted.className, 'RightArmUp');
+  assert.equal(played.emitted.at, time);
 
   const lost = step(trigger, played.emitted.at + 40, 'LeftArmUp', 0.99, false);
   assert.equal(lost.state, 'WAIT_NEUTRAL');
@@ -147,9 +147,9 @@ test('a frame gap or reset requires neutral before the next note', () => {
 
   const boundary = machine();
   arm(boundary, 0);
-  step(boundary, armedAt + maxFrameGapMs, 'BothArmsUp');
-  const chord = step(boundary, armedAt + maxFrameGapMs + activationHoldMs, 'BothArmsUp');
+  const chord = step(boundary, armedAt + maxFrameGapMs, 'BothArmsUp');
   assert.equal(chord.emitted.className, 'BothArmsUp');
+  assert.equal(chord.emitted.at, armedAt + maxFrameGapMs);
 
   chord && boundary.reset();
   assert.equal(boundary.state, 'WAIT_NEUTRAL');
@@ -157,17 +157,15 @@ test('a frame gap or reset requires neutral before the next note', () => {
   assert.equal(step(boundary, 5000 + activationHoldMs, 'BothArmsUp').emitted, null);
 });
 
-test('brief class flicker while armed does not play', () => {
+test('a confident movement plays on the frame it appears', () => {
   const trigger = machine();
   arm(trigger, 0);
-  let time = neutralHoldMs;
-  for (let index = 0; index < 6; index += 1) {
-    time += 100;
-    const name = index % 2 === 0 ? 'RightArmUp' : 'LeftArmUp';
-    const result = step(trigger, time, name);
-    assert.equal(result.emitted, null);
-    assert.equal(result.state, 'ARMED');
-  }
+  const played = step(trigger, 30, 'RightArmUp');
+  assert.equal(played.emitted.className, 'RightArmUp');
+  assert.equal(played.emitted.at, 30);
+  const next = step(trigger, 46, 'LeftArmUp');
+  assert.equal(next.emitted.className, 'LeftArmUp');
+  assert.equal(next.emitted.at, 46);
 });
 
 test('a raised arm before neutral stays silent and says to lower the hand', () => {
@@ -180,30 +178,26 @@ test('a raised arm before neutral stays silent and says to lower the hand', () =
   assert.equal(held.seen, 'RightArmUp');
 });
 
-test('a low-confidence frame of the same movement restarts the hold', () => {
+test('a weak frame does not play or replace the movement', () => {
   const trigger = machine();
   arm(trigger, 0);
-  let time = neutralHoldMs + 40;
-  step(trigger, time, 'RightArmUp', 0.9);
-  time += 80;
-  const dipped = step(trigger, time, 'RightArmUp', 0.8);
+  const played = step(trigger, 40, 'RightArmUp', 0.9);
+  assert.equal(played.emitted.at, 40);
+  const dipped = step(trigger, 70, 'LeftArmUp', 0.8);
   assert.equal(dipped.emitted, null);
-  assert.equal(dipped.state, 'ARMED');
-  time += 80;
-  const tooSoon = step(trigger, time, 'RightArmUp', 0.9);
-  assert.equal(tooSoon.emitted, null);
-  const played = step(trigger, time + activationHoldMs, 'RightArmUp', 0.9);
-  assert.equal(played.emitted.className, 'RightArmUp');
+  assert.equal(dipped.state, 'LOCKED');
+  const next = step(trigger, 100, 'LeftArmUp', 0.9);
+  assert.equal(next.emitted.className, 'LeftArmUp');
+  assert.equal(next.emitted.at, 100);
 });
 
 test('slow inference does not wipe a pose when the camera itself kept going', () => {
   const trigger = machine();
   arm(trigger, 0);
-  const started = step(trigger, 1000, 'RightArmUp', 0.95, true, 20);
-  assert.equal(started.state, 'ARMED');
-  assert.equal(started.emitted, null);
-  const played = step(trigger, 1200, 'RightArmUp', 0.95, true, 20);
+  const played = step(trigger, 1000, 'RightArmUp', 0.95, true, 20);
+  assert.equal(played.state, 'LOCKED');
   assert.equal(played.emitted.className, 'RightArmUp');
+  assert.equal(played.emitted.at, 1000);
 });
 
 test('exact confidence thresholds are accepted', () => {
@@ -214,6 +208,7 @@ test('exact confidence thresholds are accepted', () => {
   step(armed, 0, 'Neutral', 0.8);
   assert.equal(step(armed, neutralHoldMs, 'Neutral', 0.8).state, 'ARMED');
   const time = neutralHoldMs + 20;
-  step(armed, time, 'RightArmUp', 0.85);
-  assert.equal(step(armed, time + activationHoldMs, 'RightArmUp', 0.85).emitted.className, 'RightArmUp');
+  const played = step(armed, time, 'RightArmUp', 0.85);
+  assert.equal(played.emitted.className, 'RightArmUp');
+  assert.equal(played.emitted.at, time);
 });

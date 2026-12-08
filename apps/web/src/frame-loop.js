@@ -23,8 +23,8 @@ export function createFrameLoop({
       try {
         const frame = infer() ? await session.inferBody() : session.currentFrame();
         if (stopped || !isCurrent(token) || !frame) continue;
-        paint(frame);
         onFrame(frame, Math.max(0, gap - (frame.inferenceMs ?? 0)), now());
+        paint(frame);
       } catch (error) {
         if (!stopped && isCurrent(token)) onError?.(error);
         break;

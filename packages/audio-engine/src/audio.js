@@ -34,9 +34,18 @@ export function createAudioEngine(settings = SOFT_SYNTH_DEFAULTS, injected) {
   let pending = [];
   let currentNow = () => 0;
 
+  function audioContext() {
+    if (typeof injected.getContext === 'function') return injected.getContext();
+    return injected.context;
+  }
+
   function contextState() {
-    if (typeof injected.getContext === 'function') return injected.getContext().state;
-    return injected.context?.state;
+    return audioContext()?.state;
+  }
+
+  function audioNow() {
+    if (typeof injected.immediate === 'function') return injected.immediate();
+    return injected.now();
   }
 
   function applyVolume() {
@@ -158,6 +167,8 @@ export function createAudioEngine(settings = SOFT_SYNTH_DEFAULTS, injected) {
   return {
     unlock() {
       const ticket = ++generation;
+      const context = audioContext();
+      if (context && typeof context.lookAhead === 'number') context.lookAhead = 0;
       let started;
       try {
         started = injected.start();
@@ -167,7 +178,7 @@ export function createAudioEngine(settings = SOFT_SYNTH_DEFAULTS, injected) {
       return Promise.resolve(started).then(() => {
         if (ticket !== generation) return;
         ready = true;
-        currentNow = () => injected.now();
+        currentNow = audioNow;
         ensureVoices();
       });
     },

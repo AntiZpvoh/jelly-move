@@ -91,6 +91,21 @@ test('one note is a pluck and several notes are an arpeggio', async () => {
   assert.equal(calls.at(-1).type, 'dispose');
 });
 
+test('a note starts at the current audio time', async () => {
+  const { calls, tone } = fakeTone();
+  const context = { lookAhead: 0.1, state: 'running' };
+  tone.now = () => 4.1;
+  tone.immediate = () => 4;
+  tone.getContext = () => context;
+  const engine = createAudioEngine(musicConfig, tone);
+  await engine.unlock();
+  assert.equal(context.lookAhead, 0);
+  engine.play(['C4']);
+  assert.equal(calls.at(-1).time, 4);
+  engine.play(['C4', 'E4'], { style: 'strum', intervalMs: 30 });
+  assert.equal(calls.at(-1).time, 4);
+});
+
 test('stopping cancels an arpeggio that has not finished', async () => {
   const { calls, queued, tone } = fakeTone();
   const engine = createAudioEngine(musicConfig, tone);

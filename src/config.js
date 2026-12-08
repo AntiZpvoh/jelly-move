@@ -26,9 +26,9 @@ export const triggerConfig = {
   neutralClass: NEUTRAL_CLASS,
   activationConfidence: 0.85,
   neutralConfidence: 0.8,
-  activationHoldMs: 150,
-  neutralHoldMs: 200,
-  cooldownMs: 300,
+  activationHoldMs: 0,
+  neutralHoldMs: 0,
+  cooldownMs: 0,
   maxFrameGapMs: 250,
 };
 

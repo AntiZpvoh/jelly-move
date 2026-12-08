@@ -263,7 +263,8 @@ export class PoseSession {
       const smoothed = this.smoother.smooth(world, image, timestamp);
       return {
         waiting: false,
-        pose: adaptFrame(smoothed.worldLandmarks, smoothed.imageLandmarks),
+        pose: adaptFrame(world, image),
+        preview: adaptFrame(smoothed.worldLandmarks, smoothed.imageLandmarks),
         inferenceMs: performance.now() - started,
         video,
       };
@@ -300,7 +301,7 @@ export function paintPreview(target, frame) {
   ctx.scale(-1, 1);
   ctx.drawImage(video, 0, 0, fit.width, fit.height);
   ctx.restore();
-  paintSkeleton(ctx, frame.pose, fit);
+  paintSkeleton(ctx, frame.preview || frame.pose, fit);
 }
 
 function paintSkeleton(ctx, pose, fit) {

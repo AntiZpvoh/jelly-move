@@ -7,8 +7,8 @@ const SILENT = new Set(['Neutral', 'Other']);
 const NUMBER_FIELDS = [
   ['activationConfidence', 0.5, 0.99, '动作置信度', false],
   ['neutralConfidence', 0.5, 0.99, '休息置信度', false],
-  ['activationHoldMs', 50, 2000, '动作稳定时间（毫秒）', true],
-  ['neutralHoldMs', 50, 2000, '休息稳定时间（毫秒）', true],
+  ['activationHoldMs', 0, 2000, '动作稳定时间（毫秒）', true],
+  ['neutralHoldMs', 0, 2000, '休息稳定时间（毫秒）', true],
   ['cooldownMs', 0, 5000, '冷却时间（毫秒）', true],
   ['maxFrameGapMs', 100, 2000, '画面中断时间（毫秒）', true],
   ['volumeDb', -40, 0, '音量（dB）', false],

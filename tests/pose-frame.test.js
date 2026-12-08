@@ -15,6 +15,38 @@ test('landmarks are mirrored to match the preview', () => {
   assert.equal(frame.image[0].y, 0.4);
 });
 
+function trackedBody(wristX) {
+  const world = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 0.9 }));
+  world[11] = { x: 0.2, y: 0, z: 0, visibility: 0.9 };
+  world[12] = { x: -0.2, y: 0, z: 0, visibility: 0.9 };
+  world[16] = { x: wristX, y: 0, z: 0, visibility: 0.9 };
+  const image = world.map((point) => ({ x: point.x, y: point.y, visibility: point.visibility }));
+  return { world, image };
+}
+
+test('a fast pose change is followed within a frame', () => {
+  const smoother = createPoseSmoother();
+  const start = trackedBody(0);
+  smoother.smooth(start.world, start.image, 0);
+  const next = trackedBody(0.4);
+  const followed = smoother.smooth(next.world, next.image, 33);
+  assert.ok(followed.worldLandmarks[16].x > 0.32);
+});
+
+test('small landmark jitter stays smoothed', () => {
+  const smoother = createPoseSmoother();
+  const still = trackedBody(0);
+  smoother.smooth(still.world, still.image, 0);
+  let peak = 0;
+  for (let frame = 1; frame <= 40; frame += 1) {
+    const raw = frame % 2 === 0 ? 0.008 : -0.008;
+    const body = trackedBody(raw);
+    const smoothed = smoother.smooth(body.world, body.image, frame * 33);
+    peak = Math.max(peak, Math.abs(smoothed.worldLandmarks[16].x));
+  }
+  assert.ok(peak < 0.004);
+});
+
 test('smoothing resets when the shoulders disappear', () => {
   const smoother = createPoseSmoother();
   const world = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 0.9 }));
